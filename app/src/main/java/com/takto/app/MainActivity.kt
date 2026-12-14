@@ -33,6 +33,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlin.time.Duration.Companion.milliseconds
 
 class MainActivity : AppCompatActivity() {
     companion object {
@@ -58,7 +59,7 @@ class MainActivity : AppCompatActivity() {
     }
     private val permissionRequest = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) { granted -> library.refresh(granted) }
+    ) { granted -> library.refresh(granted, force = false) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -121,7 +122,7 @@ class MainActivity : AppCompatActivity() {
                             if (!updateProgress) return@collectLatest
                             while (isActive) {
                                 portraitPlayer.renderProgress()
-                                delay(125)
+                                delay(125.milliseconds)
                             }
                         }
                 }
@@ -132,7 +133,7 @@ class MainActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         val granted = hasAudioPermission()
-        if (granted != library.state.value.hasPermission) library.refresh(granted)
+        if (granted != library.state.value.hasPermission) library.refresh(granted, force = false)
         playback.connect()
     }
 
