@@ -1,0 +1,27 @@
+<resources>
+    <style name="Theme.Takto" parent="Theme.MaterialComponents.NoActionBar">
+        <item name="colorPrimary">@color/player_champagne</item>
+        <item name="colorOnPrimary">@color/player_background</item>
+        <item name="colorSecondary">@color/player_champagne</item>
+        <item name="colorSurface">@color/player_carbon</item>
+        <item name="colorOnSurface">@color/player_text</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:windowBackground">@color/player_background</item>
+        <item name="android:statusBarColor">@color/player_background</item>
+        <item name="android:navigationBarColor">@color/player_background</item>
+    </style>
+
+    <style name="PlayerIcon">
+        <item name="android:layout_width">48dp</item>
+        <item name="android:layout_height">48dp</item>
+        <item name="android:background">?attr/selectableItemBackgroundBorderless</item>
+        <item name="android:padding">12dp</item>
+        <item name="android:scaleType">centerInside</item>
+        <item name="tint">@color/player_ivory</item>
+    </style>
+
+    <style name="PlayerCaption">
+        <item name="android:textColor">@color/player_muted</item>
+        <item name="android:textSize">12sp</item>
+    </style>
+</resources>
