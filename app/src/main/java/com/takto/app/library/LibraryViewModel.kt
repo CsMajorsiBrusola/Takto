@@ -16,7 +16,7 @@ internal data class LibraryState(
 )
 
 internal class LibraryViewModel(application: Application) : AndroidViewModel(application) {
-    private val library = LocalAudioLibrary(application.contentResolver)
+    private val library = LocalAudioLibrary(application)
     private val mutableState = MutableStateFlow(LibraryState())
     val state = mutableState.asStateFlow()
 

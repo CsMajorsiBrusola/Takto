@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -78,7 +79,7 @@ class MainActivity : AppCompatActivity() {
             insets
         }
 
-        trackAdapter = ArrayAdapter(this, android.R.layout.simple_list_item_single_choice)
+        trackAdapter = ArrayAdapter(this, R.layout.library_track)
         binding.trackList.adapter = trackAdapter
         binding.libraryAction.setOnClickListener {
             if (hasAudioPermission()) {
@@ -90,7 +91,7 @@ class MainActivity : AppCompatActivity() {
         }
         binding.trackList.setOnItemClickListener { _, _, position, _ ->
             if (playback.state.value.isConnected && position in displayedTracks.indices) {
-                playback.play(displayedTracks, position, getString(R.string.unknown_track))
+                playback.play(displayedTracks, position)
                 showPlayer(true)
             }
         }
@@ -106,6 +107,13 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 launch { portraitPlayer.collectArtwork() }
+                launch {
+                    combine(
+                        library.state.map { it.tracks }.distinctUntilChanged(),
+                        playback.state.map { it.isConnected }.distinctUntilChanged(),
+                    ) { tracks, connected -> if (connected) tracks else emptyList() }
+                        .collect(playback::refreshQueueMetadata)
+                }
                 launch {
                     combine(showingPlayer, playback.state) { visible, state -> visible && state.isPlaying }
                         .distinctUntilChanged()
@@ -169,7 +177,15 @@ class MainActivity : AppCompatActivity() {
             displayedTracks = libraryState.tracks
             trackAdapter.setNotifyOnChange(false)
             trackAdapter.clear()
-            trackAdapter.addAll(displayedTracks.map { it.title ?: getString(R.string.unknown_track) })
+            val unknownTitle = getString(R.string.unknown_track)
+            val unknownArtist = getString(R.string.unknown_artist)
+            trackAdapter.addAll(displayedTracks.map { track ->
+                getString(
+                    R.string.library_track_label,
+                    track.metadata.title ?: unknownTitle,
+                    track.metadata.artist ?: unknownArtist,
+                )
+            })
             trackAdapter.notifyDataSetChanged()
         }
         trackList.isEnabled = playbackState.isConnected

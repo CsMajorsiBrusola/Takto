@@ -66,7 +66,8 @@ internal class PortraitPlayer(
     }
 
     fun render(update: PlaybackState) = with(binding) {
-        if (update.mediaId != state.mediaId) {
+        val trackChanged = update.mediaId != state.mediaId
+        if (trackChanged) {
             albumArtwork.setImageDrawable(null)
             albumArtwork.isVisible = false
             artworkFallback.isVisible = true
@@ -78,9 +79,16 @@ internal class PortraitPlayer(
         val title = update.title ?: context.getString(
             if (hasTrack) R.string.unknown_track else R.string.no_track_selected
         )
-        if (trackTitle.text != title) trackTitle.text = title
+        val titleChanged = trackTitle.text != title
+        if (titleChanged) trackTitle.text = title
         val artist = update.artist ?: context.getString(R.string.unknown_artist)
-        if (trackArtist.text != artist) trackArtist.text = artist
+        val artistChanged = trackArtist.text != artist
+        if (artistChanged) trackArtist.text = artist
+        if (hasTrack && (trackChanged || titleChanged || artistChanged)) {
+            logMetadata {
+                "player id=${update.mediaId} displayedTitle=${trackTitle.text} displayedArtist=${trackArtist.text}"
+            }
+        }
         trackArtist.isVisible = hasTrack
         val details = audioDetails(update)
         if (audioInfo.text != details) audioInfo.text = details

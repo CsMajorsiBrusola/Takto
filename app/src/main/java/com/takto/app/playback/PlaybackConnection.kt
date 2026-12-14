@@ -10,7 +10,9 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
+import com.takto.app.R
 import com.takto.app.library.Track
+import com.takto.app.logMetadata
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.util.concurrent.CancellationException
@@ -46,7 +48,16 @@ internal class PlaybackConnection(private val context: Context) {
     val state = mutableState.asStateFlow()
 
     private val playerListener = object : Player.Listener {
-        override fun onEvents(player: Player, events: Player.Events) = publishState(player)
+        override fun onEvents(player: Player, events: Player.Events) {
+            publishState(
+                player,
+                traceMetadata = events.containsAny(
+                    Player.EVENT_MEDIA_ITEM_TRANSITION,
+                    Player.EVENT_MEDIA_METADATA_CHANGED,
+                    Player.EVENT_TIMELINE_CHANGED,
+                ),
+            )
+        }
     }
 
     fun connect() {
@@ -85,29 +96,91 @@ internal class PlaybackConnection(private val context: Context) {
         mutableState.value = PlaybackState()
     }
 
-    fun play(tracks: List<Track>, index: Int, unknownTitle: String) {
+    fun play(tracks: List<Track>, index: Int) {
         val player = controller ?: return
         if (index !in tracks.indices || !player.isCommandAvailable(Player.COMMAND_CHANGE_MEDIA_ITEMS)) return
         val sameQueue = player.isCommandAvailable(Player.COMMAND_GET_TIMELINE) &&
             player.mediaItemCount == tracks.size &&
             tracks.indices.all { player.getMediaItemAt(it).mediaId == tracks[it].uri.toString() }
+        val unknownTitle = context.getString(R.string.unknown_track)
+        val unknownArtist = context.getString(R.string.unknown_artist)
         if (sameQueue && player.isCommandAvailable(Player.COMMAND_SEEK_TO_MEDIA_ITEM)) {
+            tracks.forEachIndexed { queueIndex, track ->
+                player.updateQueuedMetadata(queueIndex, player.getMediaItemAt(queueIndex), track, unknownTitle, unknownArtist)
+            }
             player.seekToDefaultPosition(index)
         } else {
             val items = tracks.map { track ->
                 MediaItem.Builder()
                     .setMediaId(track.uri.toString())
                     .setRequestMetadata(MediaItem.RequestMetadata.Builder().setMediaUri(track.uri).build())
-                    .setMediaMetadata(
-                        MediaMetadata.Builder().setTitle(track.title ?: unknownTitle).setArtist(track.artist).build()
-                    )
+                    .setMediaMetadata(track.displayMetadata(unknownTitle, unknownArtist))
                     .build()
+            }
+            val selected = items[index]
+            logMetadata {
+                "mediaItem create id=${selected.mediaId} itemTitle=${selected.mediaMetadata.title} " +
+                    "itemArtist=${selected.mediaMetadata.artist}"
             }
             player.setMediaItems(items, index, C.TIME_UNSET)
         }
         if (player.playbackState == Player.STATE_IDLE) player.prepare()
         player.play()
     }
+
+    fun refreshQueueMetadata(tracks: List<Track>) {
+        val player = controller ?: return
+        if (tracks.isEmpty() || !player.isCommandAvailable(Player.COMMAND_GET_TIMELINE) ||
+            !player.isCommandAvailable(Player.COMMAND_CHANGE_MEDIA_ITEMS) || player.mediaItemCount == 0
+        ) return
+
+        val tracksById = tracks.associateBy { it.uri.toString() }
+        val unknownTitle = context.getString(R.string.unknown_track)
+        val unknownArtist = context.getString(R.string.unknown_artist)
+        for (index in 0 until player.mediaItemCount) {
+            val item = player.getMediaItemAt(index)
+            val track = tracksById[item.mediaId] ?: continue
+            player.updateQueuedMetadata(index, item, track, unknownTitle, unknownArtist)
+        }
+    }
+
+    private fun MediaController.updateQueuedMetadata(
+        index: Int,
+        item: MediaItem,
+        track: Track,
+        unknownTitle: String,
+        unknownArtist: String,
+    ) {
+        val existing = item.mediaMetadata
+        val resolved = track.metadata
+        if (existing.title == (resolved.title ?: unknownTitle) &&
+            existing.artist == (resolved.artist ?: unknownArtist) &&
+            existing.albumTitle == resolved.album &&
+            existing.trackNumber == resolved.trackNumber
+        ) return
+
+        val updated = track.displayMetadata(unknownTitle, unknownArtist, existing)
+        logMetadata {
+            "mediaItem update id=${item.mediaId} previousTitle=${existing.title} " +
+                "itemTitle=${updated.title} itemArtist=${updated.artist}"
+        }
+        val updatedItem = item.buildUpon()
+            .setRequestMetadata(item.requestMetadata.buildUpon().setMediaUri(track.uri).build())
+            .setMediaMetadata(updated)
+            .build()
+        replaceMediaItem(index, updatedItem)
+    }
+
+    private fun Track.displayMetadata(
+        unknownTitle: String,
+        unknownArtist: String,
+        existing: MediaMetadata = MediaMetadata.EMPTY,
+    ): MediaMetadata = existing.buildUpon()
+        .setTitle(metadata.title ?: unknownTitle)
+        .setArtist(metadata.artist ?: unknownArtist)
+        .setAlbumTitle(metadata.album)
+        .setTrackNumber(metadata.trackNumber)
+        .build()
 
     fun previous() = runCommand(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM) { seekToPreviousMediaItem() }
     fun next() = runCommand(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM) { seekToNextMediaItem() }
@@ -158,10 +231,16 @@ internal class PlaybackConnection(private val context: Context) {
         mutableState.value = PlaybackState(connectionFailed = true)
     }
 
-    private fun publishState(player: Player) {
+    private fun publishState(player: Player, traceMetadata: Boolean = true) {
         val hasError = player.playerError != null
         val item = player.currentMediaItem
         val metadata = player.mediaMetadata
+        if (traceMetadata && item != null) {
+            logMetadata {
+                "controller id=${item.mediaId} itemTitle=${item.mediaMetadata.title} " +
+                    "controllerTitle=${metadata.title} controllerArtist=${metadata.artist}"
+            }
+        }
         val audioFormat = if (player.isCommandAvailable(Player.COMMAND_GET_TRACKS)) {
             player.currentTracks.groups.asSequence()
                 .filter { it.type == C.TRACK_TYPE_AUDIO }

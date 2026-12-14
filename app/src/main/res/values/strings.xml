@@ -12,6 +12,7 @@
     <string name="pause">Pause</string>
     <string name="unknown_track">Unknown track</string>
     <string name="unknown_artist">Unknown artist</string>
+    <string name="library_track_label">%1$s\n%2$s</string>
     <string name="now_playing">Now playing</string>
     <string name="open_library">Return to library</string>
     <string name="player_options">Player options</string>
