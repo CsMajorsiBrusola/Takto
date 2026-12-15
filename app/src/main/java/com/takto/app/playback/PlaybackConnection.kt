@@ -39,6 +39,7 @@ internal data class PlaybackState(
     val isConnected: Boolean = false,
     val connectionFailed: Boolean = false,
     val hasPlaybackError: Boolean = false,
+    val albumTitle: String? = null,
 )
 
 internal class PlaybackConnection(private val context: Context) {
@@ -255,6 +256,7 @@ internal class PlaybackConnection(private val context: Context) {
             mediaId = item?.mediaId,
             title = metadata.title?.toString()?.takeIf(String::isNotBlank),
             artist = metadata.artist?.toString()?.takeIf(String::isNotBlank),
+            albumTitle = metadata.albumTitle?.toString(),
             audioMimeType = audioFormat?.sampleMimeType,
             sampleRate = audioFormat?.sampleRate?.takeIf { it > 0 },
             bitDepth = if (audioFormat?.sampleMimeType == "audio/raw") {

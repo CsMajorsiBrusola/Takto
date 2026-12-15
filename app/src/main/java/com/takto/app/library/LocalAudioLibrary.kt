@@ -22,7 +22,15 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 
-internal data class Track(val uri: Uri, val metadata: TrackMetadata)
+internal data class Track(
+    val uri: Uri,
+    val metadata: TrackMetadata,
+    val volume: String = "",
+    val albumId: Long? = null,
+    val albumArtist: String? = null,
+    val discNumber: Int? = null,
+    val durationMs: Long? = null,
+)
 
 internal class LocalAudioLibrary(private val context: Context) : LibrarySource {
     private data class AudioTags(

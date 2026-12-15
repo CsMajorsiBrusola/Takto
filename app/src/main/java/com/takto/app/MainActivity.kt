@@ -2,10 +2,10 @@ package com.takto.app
 
 import android.Manifest
 import android.content.Intent
+import android.graphics.Color
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
-import android.widget.ArrayAdapter
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -19,11 +19,9 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.takto.app.databinding.ActivityMainBinding
-import com.takto.app.library.LibraryState
+import com.takto.app.library.CollectionPresenter
 import com.takto.app.library.LibraryViewModel
-import com.takto.app.library.Track
 import com.takto.app.playback.PlaybackConnection
-import com.takto.app.playback.PlaybackState
 import com.takto.app.playback.PlayerViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -45,8 +43,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var library: LibraryViewModel
     private lateinit var playback: PlaybackConnection
     private lateinit var portraitPlayer: PortraitPlayer
-    private lateinit var trackAdapter: ArrayAdapter<String>
-    private var displayedTracks = emptyList<Track>()
+    private lateinit var collection: CollectionPresenter
     private val showingPlayer = MutableStateFlow(false)
     private val closePlayerOnBack = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() = showPlayer(false)
@@ -70,40 +67,39 @@ class MainActivity : AppCompatActivity() {
         val playerModel = ViewModelProvider(this)[PlayerViewModel::class.java]
         playback = playerModel.playback
         portraitPlayer = PortraitPlayer(binding.playerScreen, playback, playerModel.artwork) { showPlayer(false) }
+        collection = CollectionPresenter(
+            binding.libraryScreen, library, playback, playerModel.artwork, lifecycleScope,
+            WindowCompat.getInsetsController(window, binding.root),
+            refresh = {
+                if (hasAudioPermission()) {
+                    library.refresh(true)
+                    playback.connect()
+                } else permissionRequest.launch(audioPermission)
+            },
+            showPlayer = { showPlayer(true) },
+            saved = savedInstanceState,
+        )
+        onBackPressedDispatcher.addCallback(this, collection.back)
         onBackPressedDispatcher.addCallback(this, closePlayerOnBack)
 
-        ViewCompat.setOnApplyWindowInsetsListener(binding.root) { view, insets ->
+        ViewCompat.setOnApplyWindowInsetsListener(binding.root) { _, insets ->
             val bars = insets.getInsets(
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
             )
-            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+            binding.libraryScreen.root.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, ime.bottom))
+            binding.playerScreen.root.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            portraitPlayer.onInsetsChanged()
             insets
         }
 
-        trackAdapter = ArrayAdapter(this, R.layout.library_track)
-        binding.trackList.adapter = trackAdapter
-        binding.libraryAction.setOnClickListener {
-            if (hasAudioPermission()) {
-                library.refresh(true)
-                playback.connect()
-            } else {
-                permissionRequest.launch(audioPermission)
-            }
-        }
-        binding.trackList.setOnItemClickListener { _, _, position, _ ->
-            if (playback.state.value.isConnected && position in displayedTracks.indices) {
-                playback.play(displayedTracks, position)
-                showPlayer(true)
-            }
-        }
-        binding.openPlayer.setOnClickListener { showPlayer(true) }
         showPlayer(savedInstanceState?.getBoolean(STATE_SHOW_PLAYER) ?: intent.getBooleanExtra(EXTRA_SHOW_PLAYER, false))
 
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch {
                     combine(library.state, playback.state, ::Pair).collect { (libraryState, playbackState) ->
-                        renderLibrary(libraryState, playbackState)
+                        collection.render(libraryState, playbackState)
                         if (showingPlayer.value) portraitPlayer.render(playbackState)
                     }
                 }
@@ -116,13 +112,13 @@ class MainActivity : AppCompatActivity() {
                         .collect(playback::refreshQueueMetadata)
                 }
                 launch {
-                    combine(showingPlayer, playback.state) { visible, state -> visible && state.isPlaying }
+                    combine(showingPlayer, playback.state) { visible, state -> visible.takeIf { state.isPlaying } }
                         .distinctUntilChanged()
-                        .collectLatest { updateProgress ->
-                            if (!updateProgress) return@collectLatest
+                        .collectLatest { fullScreen ->
+                            if (fullScreen == null) return@collectLatest
                             while (isActive) {
-                                portraitPlayer.renderProgress()
-                                delay(125.milliseconds)
+                                if (fullScreen) portraitPlayer.renderProgress() else collection.renderProgress()
+                                delay(if (fullScreen) 125.milliseconds else 500.milliseconds)
                             }
                         }
                 }
@@ -132,6 +128,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
+        portraitPlayer.setActive(true)
+        collection.setActive(!showingPlayer.value)
         val granted = hasAudioPermission()
         if (granted != library.state.value.hasPermission) library.refresh(granted, force = false)
         playback.connect()
@@ -143,14 +141,29 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
+        collection.save(outState)
         outState.putBoolean(STATE_SHOW_PLAYER, showingPlayer.value)
         super.onSaveInstanceState(outState)
     }
 
+    @Suppress("DEPRECATION")
+    private fun configurePlayerBars() {
+        val color = Color.TRANSPARENT
+        window.statusBarColor = color
+        window.navigationBarColor = color
+        if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
+        WindowCompat.getInsetsController(window, binding.root).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
+    }
+
     private fun showPlayer(show: Boolean) {
+        configurePlayerBars()
         showingPlayer.value = show
         closePlayerOnBack.isEnabled = show
-        binding.libraryScreen.isVisible = !show
+        binding.libraryScreen.root.isVisible = !show
+        collection.setActive(!show && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
         portraitPlayer.setVisible(show)
         if (show) portraitPlayer.render(playback.state.value)
     }
@@ -158,44 +171,15 @@ class MainActivity : AppCompatActivity() {
     private fun hasAudioPermission(): Boolean =
         ContextCompat.checkSelfPermission(this, audioPermission) == PackageManager.PERMISSION_GRANTED
 
-    private fun renderLibrary(libraryState: LibraryState, playbackState: PlaybackState) = with(binding) {
-        libraryAction.isEnabled = !libraryState.isLoading
-        libraryAction.setText(
-            if (libraryState.hasPermission) R.string.refresh_library else R.string.grant_audio_access
-        )
-        val status = when {
-            !libraryState.hasPermission -> R.string.audio_access_required
-            libraryState.isLoading -> R.string.loading_library
-            libraryState.hasError -> R.string.library_error
-            libraryState.tracks.isEmpty() -> R.string.empty_library
-            playbackState.connectionFailed -> R.string.playback_connection_error
-            playbackState.hasPlaybackError -> R.string.playback_error
-            else -> null
-        }
-        libraryStatus.text = status?.let(::getString).orEmpty()
+    override fun onStop() {
+        collection.setActive(false)
+        portraitPlayer.setActive(false)
+        super.onStop()
+    }
 
-        if (displayedTracks !== libraryState.tracks) {
-            displayedTracks = libraryState.tracks
-            trackAdapter.setNotifyOnChange(false)
-            trackAdapter.clear()
-            val unknownTitle = getString(R.string.unknown_track)
-            val unknownArtist = getString(R.string.unknown_artist)
-            trackAdapter.addAll(displayedTracks.map { track ->
-                getString(
-                    R.string.library_track_label,
-                    track.metadata.title ?: unknownTitle,
-                    track.metadata.artist ?: unknownArtist,
-                )
-            })
-            trackAdapter.notifyDataSetChanged()
-        }
-        trackList.isEnabled = playbackState.isConnected
-        val selected = displayedTracks.indexOfFirst { it.uri.toString() == playbackState.mediaId }
-        val previous = trackList.checkedItemPosition
-        if (previous != selected) {
-            if (previous >= 0) trackList.setItemChecked(previous, false)
-            if (selected >= 0) trackList.setItemChecked(selected, true)
-        }
-        openPlayer.isVisible = playbackState.mediaId != null
+    override fun onDestroy() {
+        collection.dispose()
+        portraitPlayer.dispose()
+        super.onDestroy()
     }
 }

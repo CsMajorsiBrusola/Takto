@@ -50,5 +50,6 @@ internal data class TrackEntity(
     fun toTrack() = Track(
         contentUri.toUri(),
         TrackMetadata(title, artistCredit, album, trackNumber, embedded, indexed),
+        volume, albumId, albumArtist, discNumber, durationMs,
     )
 }

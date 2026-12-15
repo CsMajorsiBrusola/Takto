@@ -3,39 +3,9 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
-    <LinearLayout
+    <include
         android:id="@+id/library_screen"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:orientation="vertical"
-        android:padding="@dimen/library_padding">
-
-        <Button
-            android:id="@+id/library_action"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/refresh_library" />
-
-        <TextView
-            android:id="@+id/library_status"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:accessibilityLiveRegion="polite" />
-
-        <ListView
-            android:id="@+id/track_list"
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1"
-            android:choiceMode="singleChoice" />
-
-        <Button
-            android:id="@+id/open_player"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/now_playing"
-            android:visibility="gone" />
-    </LinearLayout>
+        layout="@layout/screen_library" />
 
     <include
         android:id="@+id/player_screen"
