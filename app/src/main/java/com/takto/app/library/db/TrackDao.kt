@@ -1,0 +1,80 @@
+package com.takto.app.library.db
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.Query
+import androidx.room.Transaction
+import androidx.room.Update
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+internal abstract class TrackDao {
+    @Insert
+    abstract suspend fun insert(track: TrackEntity): Long
+
+    @Update
+    abstract suspend fun update(track: TrackEntity): Int
+
+    @Insert
+    protected abstract suspend fun insertBatch(tracks: List<TrackEntity>)
+
+    @Update
+    protected abstract suspend fun updateBatch(tracks: List<TrackEntity>)
+
+    @Query("SELECT * FROM tracks ORDER BY indexed_title COLLATE NOCASE, mediaStoreId, volume")
+    abstract suspend fun getAll(): List<TrackEntity>
+
+    @Query("SELECT * FROM tracks ORDER BY indexed_title COLLATE NOCASE, mediaStoreId, volume")
+    abstract fun observeAll(): Flow<List<TrackEntity>>
+
+    @Query("SELECT * FROM tracks WHERE id = :id")
+    abstract suspend fun getTrack(id: Long): TrackEntity?
+
+    @Query("SELECT * FROM tracks WHERE volume = :volume AND albumId = :albumId ORDER BY discNumber, trackNumber, title COLLATE NOCASE, id")
+    abstract fun observeAlbum(volume: String, albumId: Long): Flow<List<TrackEntity>>
+
+    @Query("SELECT COUNT(*) FROM tracks")
+    abstract suspend fun count(): Int
+
+    @Query("SELECT EXISTS(SELECT 1 FROM tracks WHERE resolverVersion != :version)")
+    abstract suspend fun hasOutdatedMetadata(version: Int): Boolean
+
+    @Query("DELETE FROM tracks WHERE id = :id")
+    abstract suspend fun delete(id: Long): Int
+
+    @Query("DELETE FROM tracks WHERE id IN (:ids)")
+    protected abstract suspend fun deleteBatch(ids: List<Long>)
+
+    @Transaction
+    open suspend fun applySynchronization(
+        inserts: List<TrackEntity>,
+        updates: List<TrackEntity>,
+        removals: List<Long>,
+    ) {
+        writeBatch(inserts, updates)
+        removals.chunked(400).forEach { deleteBatch(it) }
+    }
+
+    @Transaction
+    open suspend fun upsertBatch(tracks: List<TrackEntity>) {
+        if (tracks.isEmpty()) return
+        val savedTracks = getAll().associateBy { it.volume to it.mediaStoreId }
+        val inserts = mutableListOf<TrackEntity>()
+        val updates = mutableListOf<TrackEntity>()
+        tracks.associateBy { it.volume to it.mediaStoreId }.forEach { (source, incoming) ->
+            val saved = savedTracks[source]
+            if (saved == null) {
+                inserts.add(incoming.copy(id = 0))
+            } else {
+                val updated = incoming.copy(id = saved.id)
+                if (updated != saved) updates.add(updated)
+            }
+        }
+        writeBatch(inserts, updates)
+    }
+
+    private suspend fun writeBatch(inserts: List<TrackEntity>, updates: List<TrackEntity>) {
+        if (inserts.isNotEmpty()) insertBatch(inserts)
+        if (updates.isNotEmpty()) updateBatch(updates)
+    }
+}
