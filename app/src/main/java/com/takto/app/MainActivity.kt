@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Intent
 import android.graphics.Color
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.OnBackPressedCallback
@@ -19,6 +20,9 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.takto.app.databinding.ActivityMainBinding
+import com.takto.app.databinding.ScreenPlayerBinding
+import com.takto.app.ui.landscape.CassetteView
+import com.takto.app.ui.landscape.LandscapeCassettePresenter
 import com.takto.app.library.CollectionPresenter
 import com.takto.app.library.LibraryViewModel
 import com.takto.app.playback.PlaybackConnection
@@ -42,7 +46,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var binding: ActivityMainBinding
     private lateinit var library: LibraryViewModel
     private lateinit var playback: PlaybackConnection
-    private lateinit var portraitPlayer: PortraitPlayer
+    private lateinit var player: PlayerPresenter
     private lateinit var collection: CollectionPresenter
     private val showingPlayer = MutableStateFlow(false)
     private val closePlayerOnBack = object : OnBackPressedCallback(false) {
@@ -66,7 +70,16 @@ class MainActivity : AppCompatActivity() {
         library = ViewModelProvider(this)[LibraryViewModel::class.java]
         val playerModel = ViewModelProvider(this)[PlayerViewModel::class.java]
         playback = playerModel.playback
-        portraitPlayer = PortraitPlayer(binding.playerScreen, playback, playerModel.artwork) { showPlayer(false) }
+        val playerRoot = if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
+            val cassette = layoutInflater.inflate(R.layout.screen_cassette, binding.root, false) as CassetteView
+            player = LandscapeCassettePresenter(cassette, playback, playerModel.artwork)
+            cassette
+        } else {
+            val screen = ScreenPlayerBinding.inflate(layoutInflater, binding.root, false)
+            player = PortraitPlayer(screen, playback, playerModel.artwork) { showPlayer(false) }
+            screen.root
+        }
+        binding.root.addView(playerRoot)
         collection = CollectionPresenter(
             binding.libraryScreen, library, playback, playerModel.artwork, lifecycleScope,
             WindowCompat.getInsetsController(window, binding.root),
@@ -88,8 +101,9 @@ class MainActivity : AppCompatActivity() {
             )
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
             binding.libraryScreen.root.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, ime.bottom))
-            binding.playerScreen.root.setPadding(bars.left, bars.top, bars.right, bars.bottom)
-            portraitPlayer.onInsetsChanged()
+            binding.libraryScreen.footer.balanceInsets(bars.left, bars.right)
+            playerRoot.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            (player as? PortraitPlayer)?.onInsetsChanged()
             insets
         }
 
@@ -100,10 +114,10 @@ class MainActivity : AppCompatActivity() {
                 launch {
                     combine(library.state, playback.state, ::Pair).collect { (libraryState, playbackState) ->
                         collection.render(libraryState, playbackState)
-                        if (showingPlayer.value) portraitPlayer.render(playbackState)
+                        if (showingPlayer.value) player.render(playbackState)
                     }
                 }
-                launch { portraitPlayer.collectArtwork() }
+                launch { player.collectArtwork() }
                 launch {
                     combine(
                         library.state.map { it.tracks }.distinctUntilChanged(),
@@ -112,13 +126,13 @@ class MainActivity : AppCompatActivity() {
                         .collect(playback::refreshQueueMetadata)
                 }
                 launch {
-                    combine(showingPlayer, playback.state) { visible, state -> visible.takeIf { state.isPlaying } }
+                    combine(showingPlayer, playback.state) { visible, state -> visible && state.isPlaying }
                         .distinctUntilChanged()
-                        .collectLatest { fullScreen ->
-                            if (fullScreen == null) return@collectLatest
+                        .collectLatest { running ->
+                            if (!running) return@collectLatest
                             while (isActive) {
-                                if (fullScreen) portraitPlayer.renderProgress() else collection.renderProgress()
-                                delay(if (fullScreen) 125.milliseconds else 500.milliseconds)
+                                player.renderProgress()
+                                delay(125.milliseconds)
                             }
                         }
                 }
@@ -128,7 +142,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
-        portraitPlayer.setActive(true)
+        player.setActive(true)
         collection.setActive(!showingPlayer.value)
         val granted = hasAudioPermission()
         if (granted != library.state.value.hasPermission) library.refresh(granted, force = false)
@@ -164,8 +178,8 @@ class MainActivity : AppCompatActivity() {
         closePlayerOnBack.isEnabled = show
         binding.libraryScreen.root.isVisible = !show
         collection.setActive(!show && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
-        portraitPlayer.setVisible(show)
-        if (show) portraitPlayer.render(playback.state.value)
+        player.setVisible(show)
+        if (show) player.render(playback.state.value)
     }
 
     private fun hasAudioPermission(): Boolean =
@@ -173,13 +187,13 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         collection.setActive(false)
-        portraitPlayer.setActive(false)
+        player.setActive(false)
         super.onStop()
     }
 
     override fun onDestroy() {
         collection.dispose()
-        portraitPlayer.dispose()
+        player.dispose()
         super.onDestroy()
     }
 }

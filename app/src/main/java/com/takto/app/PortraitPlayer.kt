@@ -129,6 +129,8 @@ internal class PortraitPlayer(
         val previous = state
         val trackChanged = update.mediaId != previous.mediaId
         if (trackChanged) {
+            trackTitle.restart()
+            trackArtist.restart()
             popup?.dismiss()
             sourceMime = null
             albumArtwork.setImageDrawable(null)
