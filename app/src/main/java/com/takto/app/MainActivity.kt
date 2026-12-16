@@ -8,6 +8,7 @@ import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -62,6 +63,10 @@ class MainActivity : AppCompatActivity() {
         ActivityResultContracts.RequestPermission()
     ) { granted -> library.refresh(granted, force = false) }
 
+    private val playlistPhoto = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        collection.onPlaylistPhoto(uri)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -90,6 +95,7 @@ class MainActivity : AppCompatActivity() {
                 } else permissionRequest.launch(audioPermission)
             },
             showPlayer = { showPlayer(true) },
+            pickPhoto = { playlistPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
             saved = savedInstanceState,
         )
         onBackPressedDispatcher.addCallback(this, collection.back)

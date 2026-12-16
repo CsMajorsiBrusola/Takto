@@ -32,7 +32,11 @@ internal class LocalArtwork(private val context: Context) {
 
     suspend fun load(uri: Uri, targetPx: Int): Bitmap? = lookup(uri, targetPx).bitmap
 
-    suspend fun lookup(uri: Uri, targetPx: Int): Result = withContext(Dispatchers.IO) {
+    suspend fun lookup(uri: Uri, targetPx: Int): Result = lookup(uri, targetPx, null)
+
+    suspend fun lookupFile(file: java.io.File, targetPx: Int): Result = lookup(Uri.fromFile(file), targetPx, file)
+
+    private suspend fun lookup(uri: Uri, targetPx: Int, file: java.io.File?): Result = withContext(Dispatchers.IO) {
         val size = targetPx.coerceIn(128, 1536)
         val key = Key(uri, ((size + 127) / 128) * 128)
         // Hits never queue behind slow media I/O. Recheck under the existing
@@ -41,7 +45,7 @@ internal class LocalArtwork(private val context: Context) {
         extractor.withLock {
             cache.get(key)?.let { return@withLock it }
             val result = try {
-                val bytes = readEmbeddedPicture(uri)
+                val bytes = if (file == null) readEmbeddedPicture(uri) else file.readBytes()
                 ensureActive()
                 if (bytes == null) Result.Missing else {
                     val bitmap = decode(bytes, key.size)

@@ -17,6 +17,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal data class LibraryState(
+    val playlists: List<com.takto.app.library.db.StoredPlaylist> = emptyList(),
     val albums: List<Album> = emptyList(),
     val tracks: List<Track> = emptyList(),
     val hasPermission: Boolean = false,
@@ -36,10 +37,39 @@ internal data class LibraryState(
 }
 
 internal class LibraryViewModel(application: Application) : AndroidViewModel(application) {
+    val playlists = (application as TaktoApplication).playlistRepository
+    var playlistDraft: PlaylistDraft? = null
+    private val mutablePlaylistResult = MutableStateFlow<Boolean?>(null)
+    val playlistResult = mutablePlaylistResult.asStateFlow()
+
+    fun savePlaylist(draft: PlaylistDraft) {
+        if (draft.saving) return
+        draft.saving = true
+        viewModelScope.launch {
+            val success = runCatching { playlists.save(draft) }.isSuccess
+            draft.saving = false
+            if (success) {
+                savedPlaylistKey = "playlist:" + draft.id
+                playlistDraft = null
+            }
+            mutablePlaylistResult.value = success
+        }
+    }
+
+    fun acknowledgePlaylistResult() { mutablePlaylistResult.value = null }
+
+    var savedPlaylistKey: String? = null
     private val library = (application as TaktoApplication).libraryRepository
     private val browsePreferences = application.getSharedPreferences("library_browse", 0)
     private val mutableState = MutableStateFlow(LibraryState(browse = LibraryBrowseState(readBrowseOptions())))
     val state = mutableState.asStateFlow()
+    init {
+        viewModelScope.launch {
+            playlists.playlists.catch { mutableState.update { it.copy(hasError = true) } }
+                .collect { records -> mutableState.update { it.copy(playlists = records) } }
+        }
+    }
+
     private var observation: Job? = null
     private var refreshJob: Job? = null
     private var browseJob: Job? = null
@@ -75,7 +105,7 @@ internal class LibraryViewModel(application: Application) : AndroidViewModel(app
             indexedTracks = null
             albumIndex = null
             browseIndex = null
-            mutableState.update { LibraryState(browse = LibraryBrowseState(it.browse.options)) }
+            mutableState.update { LibraryState(playlists = it.playlists, browse = LibraryBrowseState(it.browse.options)) }
             return
         }
         if (refreshJob?.isActive == true) return

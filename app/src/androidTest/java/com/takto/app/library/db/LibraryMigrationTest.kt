@@ -40,7 +40,7 @@ class LibraryMigrationTest {
                 legacy.version = 1
             }
             val migrated = Room.databaseBuilder(context, TaktoDatabase::class.java, name)
-                .addMigrations(TaktoDatabase.MIGRATION_1_2)
+                .addMigrations(TaktoDatabase.MIGRATION_1_2, TaktoDatabase.MIGRATION_2_3)
                 .build()
             try {
                 val track = checkNotNull(migrated.trackDao().getTrack(42))
@@ -50,6 +50,9 @@ class LibraryMigrationTest {
                 assertEquals(0, track.resolverVersion)
                 assertNull(track.scanSignature)
                 assertEquals(1, migrated.trackDao().count())
+                val playlists = migrated.playlistDao()
+                playlists.save(PlaylistEntity("id", "Mix", "default", null, 0, 0), listOf(uri, uri))
+                assertEquals("Mix", playlists.find("id")?.name)
             } finally {
                 migrated.close()
             }
