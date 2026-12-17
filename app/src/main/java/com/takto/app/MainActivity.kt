@@ -107,7 +107,6 @@ class MainActivity : AppCompatActivity() {
             )
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
             binding.libraryScreen.root.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, ime.bottom))
-            binding.libraryScreen.footer.balanceInsets(bars.left, bars.right)
             playerRoot.setPadding(bars.left, bars.top, bars.right, bars.bottom)
             (player as? PortraitPlayer)?.onInsetsChanged()
             insets

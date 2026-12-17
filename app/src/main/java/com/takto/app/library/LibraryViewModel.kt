@@ -37,6 +37,9 @@ internal data class LibraryState(
 }
 
 internal class LibraryViewModel(application: Application) : AndroidViewModel(application) {
+    val appearancePreferences = LibraryAppearancePreferences(application)
+    val artworkPalettes = ArtworkPaletteCache()
+    var focusedArtwork: FocusedLibraryArtwork? = null
     val playlists = (application as TaktoApplication).playlistRepository
     var playlistDraft: PlaylistDraft? = null
     private val mutablePlaylistResult = MutableStateFlow<Boolean?>(null)
@@ -60,6 +63,7 @@ internal class LibraryViewModel(application: Application) : AndroidViewModel(app
 
     var savedPlaylistKey: String? = null
     private val library = (application as TaktoApplication).libraryRepository
+    suspend fun cachedMetadata(track: Track) = library.cachedMetadata(track)
     private val browsePreferences = application.getSharedPreferences("library_browse", 0)
     private val mutableState = MutableStateFlow(LibraryState(browse = LibraryBrowseState(readBrowseOptions())))
     val state = mutableState.asStateFlow()

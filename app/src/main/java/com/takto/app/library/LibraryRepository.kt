@@ -20,6 +20,11 @@ internal class LibraryRepository(
 ) {
     private val scanLock = Mutex()
 
+    suspend fun cachedMetadata(track: Track): TrackEntity? {
+        val id = track.uri.lastPathSegment?.toLongOrNull() ?: return null
+        return trackDao.getMediaTrack(track.volume, id)
+    }
+
     val tracks = trackDao.observeAll()
         .map { entries -> entries.map(TrackEntity::toTrack) }
         .flowOn(Dispatchers.Default)

@@ -3,13 +3,22 @@ package com.takto.app.playback
 import android.app.PendingIntent
 import android.content.ContentResolver
 import android.content.Intent
+import android.os.Bundle
+import android.os.Process
 import android.provider.MediaStore
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaLibraryInfo
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.ShuffleOrder
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionError
+import androidx.media3.session.SessionResult
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.takto.app.MainActivity
@@ -52,20 +61,78 @@ class PlaybackService : MediaSessionService() {
         super.onDestroy()
     }
 
+    @androidx.annotation.OptIn(UnstableApi::class)
     private object LocalMediaCallback : MediaSession.Callback {
+        override fun onConnectAsync(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+        ): ListenableFuture<MediaSession.ConnectionResult> {
+            val result = MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
+            if (controller.uid == Process.myUid()) {
+                result.setAvailableSessionCommands(MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS
+                    .buildUpon().add(QUEUE_COMMAND).build())
+            }
+            return Futures.immediateFuture(result.build())
+        }
+
+        override fun onCustomCommand(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            customCommand: SessionCommand,
+            args: Bundle,
+        ): ListenableFuture<SessionResult> {
+            if (customCommand != QUEUE_COMMAND || controller.uid != Process.myUid()) {
+                return super.onCustomCommand(session, controller, customCommand, args)
+            }
+            val player = session.player as ExoPlayer
+            val bundledItem = args.getBundle(QUEUE_ITEM)
+            val item = bundledItem?.let { MediaItem.fromBundle(it, MediaLibraryInfo.INTERFACE_VERSION) }
+                ?.let(::localItem)
+            val current = player.currentMediaItemIndex
+            val size = player.mediaItemCount
+            if (item == null || current !in 0 until size) {
+                return Futures.immediateFuture(SessionResult(SessionError.ERROR_BAD_VALUE))
+            }
+
+            val next = args.getBoolean(QUEUE_PLAY_NEXT)
+            val insertion = if (next) current + 1 else size
+            // A timeline index is separate from its shuffled traversal position. Snapshot
+            // traversal before insertion so the existing permutation stays intact.
+            val shuffleOrder = if (player.shuffleModeEnabled) {
+                val timeline = player.currentTimeline
+                val order = ArrayList<Int>(size + 1)
+                var position = timeline.getFirstWindowIndex(true)
+                while (position != C.INDEX_UNSET) {
+                    order.add(if (position < insertion) position else position + 1)
+                    if (next && position == current) order.add(insertion)
+                    position = timeline.getNextWindowIndex(position, Player.REPEAT_MODE_OFF, true)
+                }
+                if (!next) order.add(insertion)
+                ShuffleOrder.DefaultShuffleOrder(order.toIntArray(), System.nanoTime())
+            } else null
+            player.addMediaItem(insertion, item)
+            if (shuffleOrder != null) player.setShuffleOrder(shuffleOrder)
+            return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+        }
+
         override fun onAddMediaItems(
             mediaSession: MediaSession,
             controller: MediaSession.ControllerInfo,
             mediaItems: List<MediaItem>,
         ): ListenableFuture<List<MediaItem>> = Futures.immediateFuture(
-            mediaItems.mapNotNull { item ->
-                val uri = item.requestMetadata.mediaUri
-                if (uri?.scheme == ContentResolver.SCHEME_CONTENT && uri.authority == MediaStore.AUTHORITY) {
-                    item.buildUpon().setUri(uri).build()
-                } else {
-                    null
-                }
-            }
+            mediaItems.mapNotNull(::localItem)
         )
+
+        private fun localItem(item: MediaItem): MediaItem? {
+            val uri = item.requestMetadata.mediaUri ?: return null
+            if (uri.scheme != ContentResolver.SCHEME_CONTENT || uri.authority != MediaStore.AUTHORITY) return null
+            return item.buildUpon().setUri(uri).build()
+        }
+    }
+
+    companion object {
+        internal val QUEUE_COMMAND = SessionCommand("com.takto.app.INSERT_TRACK", Bundle.EMPTY)
+        internal const val QUEUE_ITEM = "item"
+        internal const val QUEUE_PLAY_NEXT = "play_next"
     }
 }

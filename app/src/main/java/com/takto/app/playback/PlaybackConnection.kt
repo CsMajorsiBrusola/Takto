@@ -2,11 +2,14 @@ package com.takto.app.playback
 
 import android.content.ComponentName
 import android.content.Context
+import android.os.Bundle
 import androidx.core.content.ContextCompat
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaLibraryInfo
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
@@ -97,7 +100,7 @@ internal class PlaybackConnection(private val context: Context) {
         mutableState.value = PlaybackState()
     }
 
-    fun play(tracks: List<Track>, index: Int) {
+    fun play(tracks: List<Track>, index: Int, shuffle: Boolean? = null) {
         val player = controller ?: return
         if (index !in tracks.indices || !player.isCommandAvailable(Player.COMMAND_CHANGE_MEDIA_ITEMS)) return
         val sameQueue = player.isCommandAvailable(Player.COMMAND_GET_TIMELINE) &&
@@ -111,13 +114,7 @@ internal class PlaybackConnection(private val context: Context) {
             }
             player.seekToDefaultPosition(index)
         } else {
-            val items = tracks.map { track ->
-                MediaItem.Builder()
-                    .setMediaId(track.uri.toString())
-                    .setRequestMetadata(MediaItem.RequestMetadata.Builder().setMediaUri(track.uri).build())
-                    .setMediaMetadata(track.displayMetadata(unknownTitle, unknownArtist))
-                    .build()
-            }
+            val items = tracks.map { it.toMediaItem(unknownTitle, unknownArtist) }
             val selected = items[index]
             logMetadata {
                 "mediaItem create id=${selected.mediaId} itemTitle=${selected.mediaMetadata.title} " +
@@ -125,9 +122,34 @@ internal class PlaybackConnection(private val context: Context) {
             }
             player.setMediaItems(items, index, C.TIME_UNSET)
         }
+        if (shuffle != null && player.isCommandAvailable(Player.COMMAND_SET_SHUFFLE_MODE)) {
+            player.shuffleModeEnabled = shuffle
+        }
         if (player.playbackState == Player.STATE_IDLE) player.prepare()
         player.play()
     }
+
+    @androidx.annotation.OptIn(UnstableApi::class)
+    fun enqueue(track: Track, playNext: Boolean): Boolean {
+        val player = controller ?: return false
+        if (!player.isCommandAvailable(Player.COMMAND_CHANGE_MEDIA_ITEMS) ||
+            !player.isCommandAvailable(Player.COMMAND_GET_TIMELINE) ||
+            player.currentMediaItemIndex !in 0 until player.mediaItemCount ||
+            !player.availableSessionCommands.contains(PlaybackService.QUEUE_COMMAND)
+        ) return false
+        val item = track.toMediaItem(context.getString(R.string.unknown_track), context.getString(R.string.unknown_artist))
+        player.sendCustomCommand(PlaybackService.QUEUE_COMMAND, Bundle().apply {
+            putBundle(PlaybackService.QUEUE_ITEM, item.toBundle(MediaLibraryInfo.INTERFACE_VERSION))
+            putBoolean(PlaybackService.QUEUE_PLAY_NEXT, playNext)
+        })
+        return true
+    }
+
+    private fun Track.toMediaItem(unknownTitle: String, unknownArtist: String): MediaItem = MediaItem.Builder()
+        .setMediaId(uri.toString())
+        .setRequestMetadata(MediaItem.RequestMetadata.Builder().setMediaUri(uri).build())
+        .setMediaMetadata(displayMetadata(unknownTitle, unknownArtist))
+        .build()
 
     fun refreshQueueMetadata(tracks: List<Track>) {
         val player = controller ?: return
