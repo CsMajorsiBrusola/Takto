@@ -4,13 +4,19 @@ import android.app.Application
 import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.takto.app.R
 import com.takto.app.TaktoApplication
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -24,6 +30,7 @@ internal data class LibraryState(
     val isLoading: Boolean = false,
     val hasError: Boolean = false,
     val browse: LibraryBrowseState = LibraryBrowseState(),
+    val likedSongUris: Set<String> = emptySet(),
 ) {
     val browseStatus: LibraryBrowseStatus
         get() = when {
@@ -65,7 +72,20 @@ internal class LibraryViewModel(application: Application) : AndroidViewModel(app
     private val library = (application as TaktoApplication).libraryRepository
     suspend fun cachedMetadata(track: Track) = library.cachedMetadata(track)
     private val browsePreferences = application.getSharedPreferences("library_browse", 0)
-    private val mutableState = MutableStateFlow(LibraryState(browse = LibraryBrowseState(readBrowseOptions())))
+    private val likes = application.getSharedPreferences("library_song_likes", 0)
+    private val mutableState = MutableStateFlow(LibraryState(
+        browse = LibraryBrowseState(readBrowseOptions()),
+        likedSongUris = likes.all.filterValues { it == true }.keys.toSet(),
+    ))
+    val likedPlaylistTitle = application.getString(R.string.playlist_liked)
+
+    fun setSongLiked(uri: String, liked: Boolean) {
+        likes.edit { if (liked) putBoolean(uri, true) else remove(uri) }
+        mutableState.update { state ->
+            state.copy(likedSongUris = if (liked) state.likedSongUris + uri else state.likedSongUris - uri)
+        }
+    }
+
     val state = mutableState.asStateFlow()
     init {
         viewModelScope.launch {
@@ -76,17 +96,78 @@ internal class LibraryViewModel(application: Application) : AndroidViewModel(app
 
     private var observation: Job? = null
     private var refreshJob: Job? = null
+    private val mutableManualRefreshResult = MutableStateFlow<Boolean?>(null)
+    val manualRefreshResult = mutableManualRefreshResult.asStateFlow()
+
+    fun consumeManualRefreshResult(): Boolean? = mutableManualRefreshResult.getAndUpdate { null }
+
     private var browseJob: Job? = null
     private var hasTrackSnapshot = false
     private var indexedTracks: List<Track>? = null
     private var albumIndex: AlbumIndex? = null
     private var browseIndex: LibraryBrowseIndex? = null
 
+    private val mutableSearchOptions = MutableStateFlow<LibrarySearchOptions?>(null)
+    private val mutableGlobalSearch = MutableStateFlow<LibrarySearchResult?>(null)
+    val globalSearch = mutableGlobalSearch.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            var previousSnapshot: LibraryState? = null
+            var searchIndex: LibrarySearchIndex? = null
+            combine(mutableSearchOptions, state, ::Pair)
+                .distinctUntilChanged { (oldOptions, old), (options, current) ->
+                    oldOptions == options && sameSearchSource(old, current)
+                }
+                .collectLatest { (options, snapshot) ->
+                    if (options == null) return@collectLatest
+                    if (options.query.isNotBlank() &&
+                        mutableGlobalSearch.value?.options?.query != options.query
+                    ) delay(200)
+
+                    val cachedIndex = searchIndex.takeIf {
+                        previousSnapshot?.let { sameSearchSource(it, snapshot) } == true
+                    }
+                    val indexedBrowse = browseIndex.takeIf { snapshot.tracks === indexedTracks }
+                    val indexedAlbums = albumIndex.takeIf { snapshot.tracks === indexedTracks }
+                    val (index, results) = withContext(Dispatchers.Default) {
+                        val index = cachedIndex ?: run {
+                            val sort = snapshot.browse.options.sort
+                            val browse = indexedBrowse ?: LibraryBrowseIndex.build(snapshot.tracks)
+                            val ordered = browse.browse(LibraryBrowseOptions(sort = sort)).displayedTracks
+                            val albums = (indexedAlbums ?: AlbumIndex(snapshot.tracks)).visible(ordered)
+                            val playlistCollections = playlistCassettes(
+                                snapshot.copy(browse = LibraryBrowseState(LibraryBrowseOptions(sort = sort))),
+                                playlists,
+                                likedPlaylistTitle,
+                            )
+                            LibrarySearchIndex.build(mergeCassettes(albums, playlistCollections, sort))
+                        }
+                        index to index.search(options)
+                    }
+                    if (mutableSearchOptions.value != options || !sameSearchSource(state.value, snapshot)) {
+                        return@collectLatest
+                    }
+                    searchIndex = index
+                    previousSnapshot = snapshot
+                    mutableGlobalSearch.value = results
+                }
+        }
+    }
+
+    fun setGlobalSearch(options: LibrarySearchOptions?) {
+        if (options == null) mutableGlobalSearch.value = null
+        mutableSearchOptions.value = options
+    }
+
+    private fun sameSearchSource(first: LibraryState, second: LibraryState) =
+        first.tracks === second.tracks && first.playlists === second.playlists &&
+            first.likedSongUris == second.likedSongUris && first.browse.options.sort == second.browse.options.sort
+
     fun setBrowseOptions(options: LibraryBrowseOptions) {
         val current = mutableState.value
         if (current.browse.options == options) return
         browsePreferences.edit {
-            putString("query", options.rawQuery)
             putString("sort", options.sort.name)
             putString("artist", options.artistKey)
             putString("album", options.albumKey)
@@ -98,7 +179,7 @@ internal class LibraryViewModel(application: Application) : AndroidViewModel(app
         }
     }
 
-    fun refresh(hasPermission: Boolean, force: Boolean = true) {
+    fun refresh(hasPermission: Boolean, force: Boolean = true, userRequested: Boolean = false) {
         if (!hasPermission) {
             observation?.cancel()
             refreshJob?.cancel()
@@ -109,10 +190,15 @@ internal class LibraryViewModel(application: Application) : AndroidViewModel(app
             indexedTracks = null
             albumIndex = null
             browseIndex = null
-            mutableState.update { LibraryState(playlists = it.playlists, browse = LibraryBrowseState(it.browse.options)) }
+            mutableState.update {
+                LibraryState(playlists = it.playlists, browse = LibraryBrowseState(it.browse.options),
+                    likedSongUris = it.likedSongUris)
+            }
+            if (userRequested) mutableManualRefreshResult.value = false
             return
         }
         if (refreshJob?.isActive == true) return
+        if (userRequested) mutableManualRefreshResult.value = null
 
         mutableState.update {
             it.copy(
@@ -133,15 +219,18 @@ internal class LibraryViewModel(application: Application) : AndroidViewModel(app
             }
         }
         refreshJob = viewModelScope.launch {
+            var failed = false
             try {
                 library.refresh(force)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: RuntimeException) {
-                mutableState.update { it.copy(hasError = true) }
+                failed = true
+                mutableState.update { it.copy(hasError = !userRequested || it.tracks.isEmpty()) }
             } finally {
                 if (isActive) mutableState.update { it.copy(isLoading = false) }
             }
+            if (userRequested) mutableManualRefreshResult.value = !failed
         }
     }
 
@@ -169,7 +258,6 @@ internal class LibraryViewModel(application: Application) : AndroidViewModel(app
     private fun readBrowseOptions(): LibraryBrowseOptions {
         val sortName = browsePreferences.getString("sort", null)
         return LibraryBrowseOptions(
-            rawQuery = browsePreferences.getString("query", null).orEmpty(),
             sort = LibrarySort.entries.firstOrNull { it.name == sortName } ?: LibrarySort.LIBRARY_ORDER,
             artistKey = browsePreferences.getString("artist", null),
             albumKey = browsePreferences.getString("album", null),

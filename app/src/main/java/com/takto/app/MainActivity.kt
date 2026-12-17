@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager.LayoutParams
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -49,6 +50,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var playback: PlaybackConnection
     private lateinit var player: PlayerPresenter
     private lateinit var collection: CollectionPresenter
+    private var overlaySearchKeyboard = false
+    private var landscapeBrowseSearch = false
+    private var defaultSoftInputMode = 0
     private val showingPlayer = MutableStateFlow(false)
     private val closePlayerOnBack = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() = showPlayer(false)
@@ -61,7 +65,7 @@ class MainActivity : AppCompatActivity() {
     }
     private val permissionRequest = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) { granted -> library.refresh(granted, force = false) }
+    ) { granted -> library.refresh(granted, userRequested = true) }
 
     private val playlistPhoto = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         collection.onPlaylistPhoto(uri)
@@ -70,6 +74,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        defaultSoftInputMode = window.attributes.softInputMode
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
         library = ViewModelProvider(this)[LibraryViewModel::class.java]
@@ -90,23 +95,34 @@ class MainActivity : AppCompatActivity() {
             WindowCompat.getInsetsController(window, binding.root),
             refresh = {
                 if (hasAudioPermission()) {
-                    library.refresh(true)
+                    library.refresh(true, userRequested = true)
                     playback.connect()
                 } else permissionRequest.launch(audioPermission)
             },
             showPlayer = { showPlayer(true) },
             pickPhoto = { playlistPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+            onBrowseSearchVisibilityChanged = { visible ->
+                landscapeBrowseSearch = visible &&
+                    resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+                syncSearchKeyboardMode()
+            },
             saved = savedInstanceState,
         )
         onBackPressedDispatcher.addCallback(this, collection.back)
         onBackPressedDispatcher.addCallback(this, closePlayerOnBack)
 
         ViewCompat.setOnApplyWindowInsetsListener(binding.root) { _, insets ->
-            val bars = insets.getInsets(
-                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
-            )
+            val barTypes = WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            val bars = insets.getInsets(barTypes)
+            // Keep browse geometry independent of both the IME and transient bar visibility.
+            val libraryBars = if (overlaySearchKeyboard) insets.getInsetsIgnoringVisibility(barTypes) else bars
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
-            binding.libraryScreen.root.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, ime.bottom))
+            val bottom = if (overlaySearchKeyboard) libraryBars.bottom else maxOf(libraryBars.bottom, ime.bottom)
+            binding.libraryScreen.root.setPadding(libraryBars.left, libraryBars.top, libraryBars.right, bottom)
+            collection.onImeInsets(
+                !overlaySearchKeyboard && insets.isVisible(WindowInsetsCompat.Type.ime()),
+                binding.root.height - libraryBars.top - bottom,
+            )
             playerRoot.setPadding(bars.left, bars.top, bars.right, bars.bottom)
             (player as? PortraitPlayer)?.onInsetsChanged()
             insets
@@ -180,11 +196,23 @@ class MainActivity : AppCompatActivity() {
     private fun showPlayer(show: Boolean) {
         configurePlayerBars()
         showingPlayer.value = show
+        syncSearchKeyboardMode()
         closePlayerOnBack.isEnabled = show
         binding.libraryScreen.root.isVisible = !show
         collection.setActive(!show && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
         player.setVisible(show)
         if (show) player.render(playback.state.value)
+    }
+
+    private fun syncSearchKeyboardMode() {
+        val overlay = landscapeBrowseSearch && !showingPlayer.value
+        if (overlaySearchKeyboard == overlay) return
+        overlaySearchKeyboard = overlay
+        window.setSoftInputMode(if (overlay) {
+            (defaultSoftInputMode and LayoutParams.SOFT_INPUT_MASK_ADJUST.inv()) or
+                LayoutParams.SOFT_INPUT_ADJUST_NOTHING
+        } else defaultSoftInputMode)
+        ViewCompat.requestApplyInsets(binding.root)
     }
 
     private fun hasAudioPermission(): Boolean =
