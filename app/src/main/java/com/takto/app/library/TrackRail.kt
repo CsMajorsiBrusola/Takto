@@ -2,6 +2,10 @@ package com.takto.app.library
 
 import android.animation.ValueAnimator
 import android.content.Context
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Shader
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
@@ -12,6 +16,7 @@ import android.view.KeyEvent
 import android.view.View
 import android.widget.AbsListView
 import android.widget.ListView
+import android.widget.FrameLayout
 import com.takto.app.R
 import com.takto.app.databinding.AlbumTrackBinding
 import kotlin.math.abs
@@ -20,6 +25,13 @@ import kotlin.math.roundToInt
 internal class TrackRail(context: Context, attrs: AttributeSet) : ListView(context, attrs) {
     private val rowHeight = resources.getDimensionPixelSize(R.dimen.library_track_row_height)
     private val snap = Runnable { centerNearestTrack() }
+    val artworkHeader = FrameLayout(context).apply { layoutParams = AbsListView.LayoutParams(-1, 0) }
+    var onHeroScroll: (Int) -> Unit = {}
+    private val fade = Paint()
+    private val fadeHeight = (16 * resources.displayMetrics.density).roundToInt()
+    var surfaceColor = { context.getColor(R.color.takto_portrait_surface) }
+    private var fadeColor = Color.TRANSPARENT
+    private var heroSizeChanged = false
     private var scrollState = OnScrollListener.SCROLL_STATE_IDLE
     private var keyboardPress = false
     private var focusAxis: Float? = null
@@ -28,6 +40,7 @@ internal class TrackRail(context: Context, attrs: AttributeSet) : ListView(conte
         private set
 
     init {
+        addHeaderView(artworkHeader, null, false)
         divider = null
         dividerHeight = 0
         cacheColorHint = Color.TRANSPARENT
@@ -39,15 +52,40 @@ internal class TrackRail(context: Context, attrs: AttributeSet) : ListView(conte
                 view: AbsListView, firstVisibleItem: Int, visibleItemCount: Int, totalItemCount: Int,
             ) {
                 updateRows()
+                publishHeroOffset()
             }
 
             override fun onScrollStateChanged(view: AbsListView, state: Int) {
                 scrollState = state
                 removeCallbacks(snap)
                 if (state == OnScrollListener.SCROLL_STATE_TOUCH_SCROLL) portraitTarget = null
-                if (state == OnScrollListener.SCROLL_STATE_IDLE) post(snap)
+                if (state == OnScrollListener.SCROLL_STATE_IDLE && !hasHero) post(snap)
             }
         })
+    }
+
+    private val hasHero get() = artworkHeader.layoutParams.height > 0
+    private val rowCount get() = (count - headerViewsCount).coerceAtLeast(0)
+
+    fun trackPosition(adapterPosition: Int) = adapterPosition - headerViewsCount
+
+    fun adapterPosition(trackPosition: Int) = trackPosition + headerViewsCount
+
+    fun performTrackClick(view: View?, trackPosition: Int, id: Long) =
+        performItemClick(view, adapterPosition(trackPosition), id)
+
+    fun setHeroHeight(height: Int) {
+        if (artworkHeader.layoutParams.height == height) return
+        artworkHeader.layoutParams.height = height
+        artworkHeader.requestLayout()
+        heroSizeChanged = true
+    }
+
+    private fun publishHeroOffset() {
+        val offset = if (!hasHero) 0 else if (firstVisiblePosition == 0)
+            (-(getChildAt(0)?.top ?: 0)).coerceAtLeast(0)
+        else artworkHeader.layoutParams.height
+        onHeroScroll(offset)
     }
 
     fun restoreFocus(position: Int) {
@@ -56,18 +94,25 @@ internal class TrackRail(context: Context, attrs: AttributeSet) : ListView(conte
 
     private fun moveFocus(position: Int, animate: Boolean) {
         removeCallbacks(snap)
-        focusedPosition = position.coerceIn(0, (count - 1).coerceAtLeast(0))
+        focusedPosition = position.coerceIn(0, (rowCount - 1).coerceAtLeast(0))
         portraitTarget = focusedPosition.takeIf { focusAxis == null }
-        if (count == 0) return
+        if (rowCount == 0) return
+        if (hasHero) {
+            val target = if (focusedPosition == 0) 0 else adapterPosition(focusedPosition)
+            if (animate && isShown && animationsEnabled()) smoothScrollToPositionFromTop(target, 0, 170)
+            else setSelectionFromTop(target, 0)
+            updateRows()
+            return
+        }
         val viewport = measuredHeight
         val top = if (focusAxis == null) {
             focusedPosition * rowHeight - portraitOffset(focusedPosition, viewport)
         } else 0
         if (focusAxis == null) updateRows()
         if (animate && isShown && animationsEnabled()) {
-            smoothScrollToPositionFromTop(focusedPosition, top, 170)
+            smoothScrollToPositionFromTop(adapterPosition(focusedPosition), top, 170)
         } else {
-            setSelectionFromTop(focusedPosition, top)
+            setSelectionFromTop(adapterPosition(focusedPosition), top)
             updateRows()
         }
     }
@@ -81,12 +126,12 @@ internal class TrackRail(context: Context, attrs: AttributeSet) : ListView(conte
 
     private fun centerFor(height: Int): Float = focusAxis?.coerceIn(0f, height.toFloat()) ?: height / 2f
 
-    private fun scrollLimit(viewport: Int) = (count * rowHeight - viewport).coerceAtLeast(0)
+    private fun scrollLimit(viewport: Int) = (rowCount * rowHeight - viewport).coerceAtLeast(0)
 
     private fun portraitOffset(position: Int, viewport: Int): Int =
         (position * rowHeight + (rowHeight - viewport) / 2).coerceIn(0, scrollLimit(viewport))
 
-    private fun currentOffset() = firstVisiblePosition * rowHeight - (getChildAt(0)?.top ?: 0)
+    private fun currentOffset() = trackPosition(firstVisiblePosition) * rowHeight - (getChildAt(0)?.top ?: 0)
 
     private fun portraitCenter(): Float {
         val limit = scrollLimit(height)
@@ -115,37 +160,59 @@ internal class TrackRail(context: Context, attrs: AttributeSet) : ListView(conte
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
         // ListView recalculates its internal padding during measurement. Position the
         // requested row using the new center rather than the previous viewport's inset.
-        if (changed || portrait && previousHeight != measuredHeight) restoreFocus(position)
+        if (heroSizeChanged || changed || (!hasHero && portrait && previousHeight != measuredHeight)) {
+            heroSizeChanged = false
+            restoreFocus(position)
+        }
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         super.onLayout(changed, left, top, right, bottom)
         updateRows()
+        publishHeroOffset()
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        fade.shader = null
+    }
+
+    override fun dispatchDraw(canvas: Canvas) {
+        super.dispatchDraw(canvas)
+        if (canScrollVertically(1) && height > 0 && fadeHeight > 0) {
+            val surface = surfaceColor()
+            if (fade.shader == null || fadeColor != surface) {
+                fadeColor = surface
+                fade.shader = LinearGradient(0f, (height - fadeHeight).toFloat(), 0f, height.toFloat(),
+                    surface and 0x00ffffff, surface, Shader.TileMode.CLAMP)
+            }
+            canvas.drawRect(0f, (height - fadeHeight).coerceAtLeast(0).toFloat(),
+                width.toFloat(), height.toFloat(), fade)
+        }
     }
 
     private fun updateRows() {
         if (childCount == 0 || height == 0) return
         val center = if (focusAxis == null) portraitCenter() else centerFor(height)
-        val closest = portraitTarget?.coerceIn(0, (count - 1).coerceAtLeast(0))?.minus(firstVisiblePosition)
-            ?: (0 until childCount).minBy { index ->
+        val closest = portraitTarget?.coerceIn(0, (rowCount - 1).coerceAtLeast(0))?.let { adapterPosition(it) - firstVisiblePosition }
+            ?: (0 until childCount).filter { getChildAt(it).tag is AlbumTrackBinding }.minByOrNull { index ->
                 val child = getChildAt(index)
                 abs((child.top + child.bottom) / 2f - center)
-            }
-        focusedPosition = firstVisiblePosition + closest
+            } ?: return
+        focusedPosition = trackPosition(firstVisiblePosition + closest).coerceAtLeast(0)
         for (index in 0 until childCount) {
             val child = getChildAt(index)
-            val distance = if (portraitTarget != null) abs(index - closest).toFloat()
-                else abs((child.top + child.bottom) / 2f - center) / rowHeight
             val focused = index == closest
-            child.alpha = if (focused) 1f else (0.92f - distance * .12f).coerceIn(.54f, .92f)
             val row = child.tag as? AlbumTrackBinding ?: continue
-            val typeface = if (focused) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            val typeface = if (focused && !isInTouchMode) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
             if (row.title.typeface != typeface) row.title.typeface = typeface
+            row.title.suspendScroll(scrollState != OnScrollListener.SCROLL_STATE_IDLE)
+            row.artist.suspendScroll(scrollState != OnScrollListener.SCROLL_STATE_IDLE)
         }
     }
 
     private fun centerNearestTrack() {
-        if (scrollState != OnScrollListener.SCROLL_STATE_IDLE) return
+        if (hasHero || scrollState != OnScrollListener.SCROLL_STATE_IDLE) return
         if (focusAxis == null) {
             val distance = portraitOffset(focusedPosition, height) - currentOffset()
             portraitTarget = focusedPosition
@@ -155,7 +222,7 @@ internal class TrackRail(context: Context, attrs: AttributeSet) : ListView(conte
             }
             return
         }
-        val child = getChildAt(focusedPosition - firstVisiblePosition) ?: return
+        val child = getChildAt(adapterPosition(focusedPosition) - firstVisiblePosition) ?: return
         val distance = ((child.top + child.bottom) / 2f - centerFor(height)).toInt()
         if (distance != 0) {
             if (animationsEnabled()) smoothScrollBy(distance, 170)
@@ -165,7 +232,10 @@ internal class TrackRail(context: Context, attrs: AttributeSet) : ListView(conte
 
     override fun performItemClick(view: View?, position: Int, id: Long): Boolean {
         val handled = super.performItemClick(view, position, id)
-        if (handled) moveFocus(position, animate = true)
+        if (handled && position >= headerViewsCount) {
+            if (hasHero) focusedPosition = trackPosition(position)
+            else moveFocus(trackPosition(position), animate = true)
+        }
         return handled
     }
 
@@ -176,7 +246,7 @@ internal class TrackRail(context: Context, attrs: AttributeSet) : ListView(conte
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-        if (count == 0) return super.onKeyDown(keyCode, event)
+        if (rowCount == 0) return super.onKeyDown(keyCode, event)
         return when (keyCode) {
             KeyEvent.KEYCODE_DPAD_UP -> {
                 moveFocus(focusedPosition - 1, animate = focusAxis == null)
@@ -197,9 +267,9 @@ internal class TrackRail(context: Context, attrs: AttributeSet) : ListView(conte
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
         if (keyboardPress && (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER)) {
             keyboardPress = false
-            if (!event.isCanceled && count > 0) {
-                val child = getChildAt(focusedPosition - firstVisiblePosition)
-                if (child != null) performItemClick(child, focusedPosition, adapter.getItemId(focusedPosition))
+            if (!event.isCanceled && rowCount > 0) {
+                val child = getChildAt(adapterPosition(focusedPosition) - firstVisiblePosition)
+                if (child != null) performItemClick(child, adapterPosition(focusedPosition), adapter.getItemId(adapterPosition(focusedPosition)))
             }
             return true
         }

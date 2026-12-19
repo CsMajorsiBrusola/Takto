@@ -100,7 +100,14 @@ internal class PlaybackConnection(private val context: Context) {
         mutableState.value = PlaybackState()
     }
 
-    fun play(tracks: List<Track>, index: Int, shuffle: Boolean? = null) {
+    fun retrySessionRestore() {
+        val player = controller ?: return
+        if (player.availableSessionCommands.contains(PlaybackService.RESTORE_COMMAND)) {
+            player.sendCustomCommand(PlaybackService.RESTORE_COMMAND, Bundle.EMPTY)
+        }
+    }
+
+    fun play(tracks: List<Track>, index: Int, shuffle: Boolean? = null, source: String? = null) {
         val player = controller ?: return
         if (index !in tracks.indices || !player.isCommandAvailable(Player.COMMAND_CHANGE_MEDIA_ITEMS)) return
         val sameQueue = player.isCommandAvailable(Player.COMMAND_GET_TIMELINE) &&
@@ -124,6 +131,11 @@ internal class PlaybackConnection(private val context: Context) {
         }
         if (shuffle != null && player.isCommandAvailable(Player.COMMAND_SET_SHUFFLE_MODE)) {
             player.shuffleModeEnabled = shuffle
+        }
+        if (player.availableSessionCommands.contains(PlaybackService.SOURCE_COMMAND)) {
+            player.sendCustomCommand(PlaybackService.SOURCE_COMMAND, Bundle().apply {
+                putString(PlaybackService.SOURCE_KEY, source)
+            })
         }
         if (player.playbackState == Player.STATE_IDLE) player.prepare()
         player.play()

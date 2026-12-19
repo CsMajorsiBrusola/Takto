@@ -1,4 +1,5 @@
 <resources>
+    <dimen name="library_filter_clearance">12dp</dimen>
     <string name="library_category_all">All</string>
     <string name="library_category_albums">Albums</string>
     <string name="library_category_playlists">Playlists</string>

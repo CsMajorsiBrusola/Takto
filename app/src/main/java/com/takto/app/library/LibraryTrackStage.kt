@@ -14,26 +14,34 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import androidx.core.graphics.withSave
-import androidx.core.view.doOnPreDraw
 import androidx.core.view.isVisible
+import androidx.core.view.doOnPreDraw
 import com.takto.app.R
 import com.takto.app.databinding.ScreenLibraryBinding
 import com.takto.app.ui.usesWideTrackLayout
 import kotlin.math.roundToInt
 
-/** Browse and tracks share a stage so the selected cassette can move between their anchors. */
+/** Browse and track selection share a stage for an interruptible transition. */
 internal class LibraryTrackStage(context: Context, attrs: AttributeSet) : FrameLayout(context, attrs) {
     private val browse by lazy { findViewById<View>(R.id.browse) }
-    private val detail by lazy { findViewById<View>(R.id.detail) }
+    private val detail by lazy { findViewById<FrameLayout>(R.id.detail) }
+    private val artwork by lazy { findViewById<ImmersiveTrackArtwork>(R.id.track_artwork) }
     private val cassette by lazy { findViewById<View>(R.id.track_cassette) }
-    private val header by lazy { findViewById<FrameLayout>(R.id.track_header) }
     private val caption by lazy { findViewById<View>(R.id.track_caption) }
     private val below by lazy { findViewById<LinearLayout>(R.id.track_below_cassette) }
     private val selection by lazy { findViewById<TrackSelectionLayout>(R.id.track_selection) }
+    private val rail by lazy { findViewById<TrackRail>(R.id.track_list) }
     private val flow by lazy { findViewById<CassetteFlow>(R.id.flow) }
     private val searchBar by lazy { findViewById<View>(R.id.search_bar) }
     private val searchFilters by lazy { findViewById<View>(R.id.search_filters) }
     private val searchBounds = Rect()
+    private val railBounds = Rect()
+
+    override fun onFinishInflate() {
+        super.onFinishInflate()
+        rail.onHeroScroll = { artwork.scrollOffsetPx = it }
+        rail.surfaceColor = { artwork.surfaceColor }
+    }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val width = MeasureSpec.getSize(widthMeasureSpec)
@@ -44,7 +52,8 @@ internal class LibraryTrackStage(context: Context, attrs: AttributeSet) : FrameL
         if (detail.visibility != GONE) {
             val wide = usesWideTrackLayout(width, resources)
             selection.wide = wide
-            placeCaption(wide)
+            artwork.wide = wide
+            placeCaption()
             detail.measure(fullWidth, fullHeight)
         }
         if (cassette.visibility != GONE) cassette.measure(fullWidth, fullHeight)
@@ -63,21 +72,21 @@ internal class LibraryTrackStage(context: Context, attrs: AttributeSet) : FrameL
                 (clearanceBottom - searchBounds.top).toFloat()
             } else null)
         }
-        if (detail.visibility != GONE) detail.layout(0, 0, width, height)
+        if (detail.visibility != GONE) {
+            detail.layout(0, 0, width, height)
+            railBounds.set(0, 0, rail.width, rail.height)
+            detail.offsetDescendantRectToMyCoords(rail, railBounds)
+            artwork.heroBottom = if (selection.wide) height else railBounds.top + rail.artworkHeader.layoutParams.height
+            artwork.heroRight = if (selection.wide) railBounds.left else width
+        }
         if (cassette.visibility != GONE) cassette.layout(0, 0, width, height)
     }
 
-    private fun placeCaption(wide: Boolean) {
-        val target = if (wide) header else below
-        if (caption.parent === target) return
+    private fun placeCaption() {
+        if (caption.parent === below) return
         (caption.parent as ViewGroup).removeView(caption)
-        if (wide) {
-            val clearance = dp(64)
-            header.addView(caption, 0, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT,
-                LayoutParams.WRAP_CONTENT, Gravity.CENTER).apply { setMargins(clearance, 0, clearance, 0) })
-        } else {
-            below.addView(caption, 0, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        }
+        below.addView(caption, 0, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT,
+            LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
     }
 
     private fun dp(value: Int) = (resources.displayMetrics.density * value).roundToInt()
@@ -108,12 +117,8 @@ internal class TrackSelectionLayout(context: Context, attrs: AttributeSet) : Fra
     private val rail by lazy { findViewById<TrackRail>(R.id.track_list) }
     private val empty by lazy { findViewById<View>(R.id.track_empty) }
     private val options by lazy { findViewById<View>(R.id.track_actions) }
-    private val caption by lazy { (parent as View).findViewById<ViewGroup>(R.id.track_caption) }
-    private val artist by lazy { caption.findViewById<View>(R.id.track_album_artist) }
-    private val statistics by lazy { caption.findViewById<View>(R.id.track_album_statistics) }
-    private val actions by lazy { below.findViewById<ViewGroup>(R.id.track_primary_actions) }
-    private var cassetteGap = 0
-    private var railGap = 0
+    private var gap = 0
+    private var artworkSpace = 0
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val width = MeasureSpec.getSize(widthMeasureSpec)
@@ -121,24 +126,26 @@ internal class TrackSelectionLayout(context: Context, attrs: AttributeSet) : Fra
         val contentWidth = (width - paddingLeft - paddingRight).coerceAtLeast(0)
         val contentHeight = (height - paddingTop - paddingBottom).coerceAtLeast(0)
         val leftWidth = if (wide) (contentWidth * .43f).roundToInt() else contentWidth
-        val gap = if (wide) dp(8).coerceAtMost(contentWidth - leftWidth) else 0
+        gap = dp(if (wide) 12 else 8).coerceAtMost(if (wide) contentWidth - leftWidth else contentHeight)
         val railWidth = if (wide) contentWidth - leftWidth - gap else contentWidth
-        val actionWidth = minOf(leftWidth, dp(330))
-        val anchorHeight = if (wide) {
-            cassetteGap = 0
-            railGap = 0
-            setGroupSpacing(0, 0, dp(4), dp(2))
-            below.measure(exact(actionWidth), atMost(contentHeight))
-            (contentHeight - below.measuredHeight).coerceAtLeast(0)
-        } else {
-            measurePortraitGroup(leftWidth, actionWidth, contentHeight)
+        val actionWidth = minOf((leftWidth - dp(20)).coerceAtLeast(0), dp(340))
+        val target = if (wide) this else rail.artworkHeader
+        if (below.parent !== target) {
+            (below.parent as ViewGroup).removeView(below)
+            target.addView(below, LayoutParams(actionWidth, LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
         }
-        anchor.measure(exact(leftWidth), exact(anchorHeight))
-        rail.setFocusAxis(if (wide) anchorHeight / 2f else null)
-        val railHeight = if (wide) contentHeight else
-            (contentHeight - anchorHeight - cassetteGap - below.measuredHeight - railGap).coerceAtLeast(0)
-        rail.measure(exact(railWidth), exact(railHeight))
-        if (empty.isVisible) empty.measure(atMost(railWidth), atMost(rail.measuredHeight))
+        below.layoutParams.width = actionWidth
+        below.measure(exact(actionWidth), atMost(contentHeight))
+        val room = (contentHeight - below.measuredHeight).coerceAtLeast(0)
+        artworkSpace = if (wide) room else minOf(
+            dp(232), (room * .52f).roundToInt(), (room - dp(68) - gap).coerceAtLeast(0)
+        )
+        anchor.measure(exact(leftWidth), exact(artworkSpace))
+        rail.setFocusAxis(null)
+        rail.setHeroHeight(if (wide) 0 else artworkSpace + below.measuredHeight + gap)
+        rail.measure(exact(railWidth), exact(contentHeight))
+        if (empty.isVisible) empty.measure(atMost(railWidth), atMost(contentHeight))
         if (options.isVisible) {
             val size = dp(48).coerceAtMost(minOf(leftWidth, contentHeight))
             options.measure(exact(size), exact(size))
@@ -150,73 +157,15 @@ internal class TrackSelectionLayout(context: Context, attrs: AttributeSet) : Fra
         val x = paddingLeft
         val y = paddingTop
         place(anchor, x, y)
-        place(below, x + (anchor.measuredWidth - below.measuredWidth) / 2, anchor.bottom + cassetteGap)
-        val railX = if (wide) width - paddingRight - rail.measuredWidth else x
-        val railY = if (wide) y else below.bottom + railGap
+        if (wide) place(below, x + (anchor.measuredWidth - below.measuredWidth) / 2, anchor.bottom)
+        val railX = if (wide) anchor.right + gap else x
+        val railY = y
         place(rail, railX, railY)
-        if (empty.isVisible) {
-            val center = if (wide) anchor.height / 2 else rail.height / 2
-            place(empty, railX + (rail.width - empty.measuredWidth) / 2,
-                railY + (center - empty.measuredHeight / 2).coerceAtLeast(0))
-        }
+        if (empty.isVisible) place(empty, railX + (rail.width - empty.measuredWidth) / 2,
+            if (wide) railY + (rail.height - empty.measuredHeight).coerceAtLeast(0) / 2
+            else (railY + rail.artworkHeader.layoutParams.height + dp(8))
+                .coerceAtMost((height - empty.measuredHeight).coerceAtLeast(0)))
         if (options.isVisible) place(options, anchor.right - options.measuredWidth, y)
-    }
-
-    private fun measurePortraitGroup(width: Int, actionWidth: Int, height: Int): Int {
-        caption.measure(exact(actionWidth), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
-        // Preserve the cassette dimensions from the unspaced layout. Only the new gaps
-        // and the track viewport share the room left after measuring the stationary group.
-        val textHeight = (0 until caption.childCount).sumOf { index ->
-            caption.getChildAt(index).let { if (it.isVisible) it.measuredHeight else 0 }
-        }
-        val baseButtonGap = dp(4)
-        val remaining = (height - textHeight - actions.layoutParams.height - baseButtonGap).coerceAtLeast(0)
-        val anchorHeight = minOf(dp(184), (remaining * .48f).roundToInt(), (remaining - dp(52)).coerceAtLeast(0))
-        val frameHeight = cassetteWidth(width, anchorHeight, resources.displayMetrics.density) * CASSETTE_ASPECT_HEIGHT
-        val frameInset = (anchorHeight - frameHeight) / 2f
-        val cassetteSpace = (dp(19) - frameInset).roundToInt().coerceAtLeast(0)
-        val artistSpace = if (artist.isVisible) dp(5) else 0
-        val statisticsSpace = dp(5)
-        val buttonSpace = dp(18) - baseButtonGap
-        val railSpace = dp(22)
-        val preferred = cassetteSpace + artistSpace + statisticsSpace + buttonSpace + railSpace
-        val rowHeight = resources.getDimensionPixelSize(R.dimen.library_track_row_height)
-        val budget = (remaining - anchorHeight - rowHeight).coerceAtLeast(0)
-        val scale = minOf(1f, budget.toFloat() / preferred.coerceAtLeast(1))
-        fun fit(value: Int) = (value * scale).toInt()
-
-        cassetteGap = fit(cassetteSpace)
-        railGap = fit(railSpace)
-        setGroupSpacing(fit(artistSpace), fit(statisticsSpace), baseButtonGap + fit(buttonSpace), dp(5))
-        below.measure(exact(actionWidth), atMost((height - anchorHeight - cassetteGap - railGap).coerceAtLeast(0)))
-        return anchorHeight
-    }
-
-    private fun setGroupSpacing(artistGap: Int, statisticsGap: Int, buttonGap: Int, middleMargin: Int) {
-        fun topMargin(view: View, value: Int): Boolean {
-            val params = view.layoutParams as LinearLayout.LayoutParams
-            if (params.topMargin == value) return false
-            params.topMargin = value
-            return true
-        }
-        val artistChanged = topMargin(artist, artistGap)
-        val statisticsChanged = topMargin(statistics, statisticsGap)
-        val buttonChanged = topMargin(actions, buttonGap)
-        val play = actions.getChildAt(0).layoutParams as LinearLayout.LayoutParams
-        val shuffle = actions.getChildAt(1).layoutParams as LinearLayout.LayoutParams
-        if (play.marginEnd != middleMargin || shuffle.marginStart != middleMargin) {
-            play.marginEnd = middleMargin
-            shuffle.marginStart = middleMargin
-            play.resolveLayoutDirection(actions.layoutDirection)
-            shuffle.resolveLayoutDirection(actions.layoutDirection)
-            actions.forceLayout()
-            below.forceLayout()
-        }
-        if (artistChanged || statisticsChanged) {
-            caption.forceLayout()
-            below.forceLayout()
-        }
-        if (buttonChanged) below.forceLayout()
     }
 
     private fun place(view: View, x: Int, y: Int) = view.layout(x, y, x + view.measuredWidth, y + view.measuredHeight)
@@ -275,12 +224,6 @@ internal class TrackSelectionMotion(private val ui: ScreenLibraryBinding, privat
     private var targetOpen = false
     private var generation = 0
 
-    init {
-        ui.trackCassette.flow = ui.flow
-        ui.trackCassette.anchor = ui.trackAnchor
-        ui.flow.onCaseChanged = ui.trackCassette::invalidate
-    }
-
     fun show(open: Boolean, animate: Boolean) {
         if (open == targetOpen && (animate || animator == null)) return
         targetOpen = open
@@ -328,9 +271,9 @@ internal class TrackSelectionMotion(private val ui: ScreenLibraryBinding, privat
     private fun apply(value: Float) {
         progress = value
         val overlay = value > 0f
-        ui.flow.setTrackTransition(value, overlay)
-        ui.trackCassette.progress = value
-        ui.trackCassette.isVisible = overlay
+        ui.flow.setTrackTransition(value, overlayDrawing = false)
+        ui.coverGroup.alpha = if (ui.flow.isVisible) 1f else 1f - value
+        ui.trackArtwork.progress = value
         ui.detail.alpha = value
         ui.trackList.translationX = (1f - value) * 18f * ui.root.resources.displayMetrics.density
         ui.searchBar.alpha = 1f - value
@@ -339,6 +282,7 @@ internal class TrackSelectionMotion(private val ui: ScreenLibraryBinding, privat
         if (!ui.footer.split) ui.info.alpha = 1f - value
         if (!overlay && !targetOpen) {
             ui.detail.isVisible = false
+            ui.trackArtwork.clear()
             ui.flow.setTrackNavigation(false)
             if (ui.flow.isShown && !ui.flow.isInTouchMode) ui.flow.requestFocus()
             onReturned()
@@ -349,7 +293,6 @@ internal class TrackSelectionMotion(private val ui: ScreenLibraryBinding, privat
         generation++
         animator?.cancel()
         animator = null
-        ui.flow.onCaseChanged = {}
     }
 
     private fun animationsEnabled(): Boolean = if (Build.VERSION.SDK_INT >= 26) {

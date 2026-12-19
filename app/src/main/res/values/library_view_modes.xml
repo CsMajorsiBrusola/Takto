@@ -1,0 +1,7 @@
+<resources>
+    <string name="library_view_mode_flow">Deck Flow</string>
+    <string name="library_view_mode_grid">Grid</string>
+    <string name="library_view_mode_list">List</string>
+    <string name="library_view_mode_open">Library view: %1$s. Choose a view</string>
+    <string name="library_view_mode_close">Close view menu</string>
+</resources>

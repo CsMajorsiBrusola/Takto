@@ -15,7 +15,8 @@ internal class LibraryCoverGroup(context: Context, attrs: AttributeSet) : Linear
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         val flow = getChildAt(0) as CassetteFlow
-        if (flow.landscape) {
+        val alternate = getChildAt(childCount - 1) as? LibraryBrowseList
+        if (flow.landscape || alternate?.visibility == View.VISIBLE) {
             super.onLayout(changed, left, top, right, bottom)
             return
         }

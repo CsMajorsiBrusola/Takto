@@ -65,7 +65,10 @@ class MainActivity : AppCompatActivity() {
     }
     private val permissionRequest = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) { granted -> library.refresh(granted, userRequested = true) }
+    ) { granted ->
+        library.refresh(granted, userRequested = true)
+        if (granted) playback.retrySessionRestore()
+    }
 
     private val playlistPhoto = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         collection.onPlaylistPhoto(uri)
@@ -106,6 +109,7 @@ class MainActivity : AppCompatActivity() {
                 syncSearchKeyboardMode()
             },
             saved = savedInstanceState,
+            onTrackSurfaceVisibilityChanged = ::showTrackArtworkBehindStatusBar,
         )
         onBackPressedDispatcher.addCallback(this, collection.back)
         onBackPressedDispatcher.addCallback(this, closePlayerOnBack)
@@ -157,12 +161,21 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    @Suppress("DEPRECATION")
+    private fun showTrackArtworkBehindStatusBar(show: Boolean) {
+        window.statusBarColor = if (show) android.graphics.Color.TRANSPARENT
+            else getColor(R.color.player_background)
+    }
+
     override fun onStart() {
         super.onStart()
         player.setActive(true)
         collection.setActive(!showingPlayer.value)
         val granted = hasAudioPermission()
-        if (granted != library.state.value.hasPermission) library.refresh(granted, force = false)
+        if (granted != library.state.value.hasPermission) {
+            library.refresh(granted, force = false)
+            if (granted) playback.retrySessionRestore()
+        }
         playback.connect()
     }
 

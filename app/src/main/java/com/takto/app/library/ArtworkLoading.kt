@@ -114,6 +114,7 @@ internal class ArtworkImage @JvmOverloads constructor(context: Context, attrs: A
         fallback = default
         request = load
         start()
+        invalidate()
     }
 
     fun clear() {
@@ -142,6 +143,11 @@ internal class ArtworkImage @JvmOverloads constructor(context: Context, attrs: A
         super.onDetachedFromWindow()
     }
 
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        super.onLayout(changed, left, top, right, bottom)
+        start()
+    }
+
     private fun stop() {
         generation++
         job?.cancel()
@@ -153,7 +159,9 @@ internal class ArtworkImage @JvmOverloads constructor(context: Context, attrs: A
         val load = request ?: return
         if (!visible || !active || job != null || reveal.result != null) return
         val ticket = generation
-        val size = layoutParams.width.takeIf { it > 0 } ?: width
+        // A recycled cell can still have the width from its previous layout.
+        val size = measuredWidth.takeIf { it == width } ?: return
+        if (size <= 0) return
         reveal.reset()
         job = owner?.launch(start = CoroutineStart.UNDISPATCHED) {
             val value = load(size)

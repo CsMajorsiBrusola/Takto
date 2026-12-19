@@ -6,23 +6,44 @@
     android:orientation="horizontal"
     android:paddingStart="8dp">
 
-    <TextView
-        android:id="@+id/number"
-        style="@style/CollectionText"
+    <FrameLayout
         android:layout_width="32dp"
-        android:gravity="start|center_vertical"
-        android:textColor="@color/takto_portrait_secondary"
-        android:textSize="13sp" />
+        android:layout_height="match_parent">
+        <TextView
+            android:id="@+id/number"
+            style="@style/CollectionText"
+            android:layout_height="match_parent"
+            android:gravity="start|center_vertical"
+            android:textColor="@color/takto_portrait_secondary"
+            android:textSize="13sp" />
+        <com.takto.app.library.TrackPlayingIndicator
+            android:id="@+id/playing_indicator"
+            android:layout_width="18dp"
+            android:layout_height="18dp"
+            android:layout_gravity="start|center_vertical"
+            android:importantForAccessibility="no"
+            android:visibility="gone" />
+    </FrameLayout>
 
-    <TextView
-        android:id="@+id/title"
-        style="@style/CollectionText"
+    <LinearLayout
         android:layout_width="0dp"
         android:layout_height="match_parent"
         android:layout_weight="1"
         android:layout_marginEnd="8dp"
-        android:focusable="false"
-        android:gravity="center_vertical" />
+        android:gravity="center_vertical"
+        android:orientation="vertical">
+        <com.takto.app.ui.MetadataTextView
+            android:id="@+id/title"
+            style="@style/CollectionText"
+            android:focusable="false"
+            android:gravity="center_vertical" />
+        <com.takto.app.ui.MetadataTextView
+            android:id="@+id/artist"
+            style="@style/CollectionText"
+            android:textColor="@color/takto_portrait_secondary"
+            android:textSize="12sp"
+            android:visibility="gone" />
+    </LinearLayout>
 
     <TextView
         android:id="@+id/duration"

@@ -30,6 +30,7 @@ internal fun playlistCassettes(
     state: LibraryState,
     repository: PlaylistRepository,
     likedTitle: String,
+    alwaysIncludeLiked: Boolean = false,
 ): List<Album> {
     val tracks = if (state.playlists.isEmpty()) emptyMap() else state.tracks.associateBy { it.uri.toString() }
     val options = state.browse.options
@@ -47,7 +48,7 @@ internal fun playlistCassettes(
     return buildList {
         val liked = if (state.likedSongUris.isEmpty()) emptyList() else
             state.tracks.filter { it.uri.toString() in state.likedSongUris }
-        if (isVisible(likedTitle, liked)) {
+        if (alwaysIncludeLiked || isVisible(likedTitle, liked)) {
             add(Album("system:liked", likedTitle, "Mixtape", false, liked, liked = true))
         }
         for (stored in state.playlists) {

@@ -19,6 +19,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
+import com.takto.app.ui.pillAnimationsEnabled
 import com.takto.app.R
 import com.takto.app.databinding.AlbumTrackBinding
 import com.takto.app.databinding.LibraryBrowseControlsBinding
@@ -41,10 +42,18 @@ internal class CollectionPresenter(
     pickPhoto: () -> Unit = {},
     private val onBrowseSearchVisibilityChanged: (Boolean) -> Unit,
     saved: Bundle?,
+    private val onTrackSurfaceVisibilityChanged: (Boolean) -> Unit = {},
 ) {
     private val context = ui.root.context
     private val inflater = LayoutInflater.from(context)
     private val adapter = Tracks()
+    private val viewPreferences = context.getSharedPreferences("library_view", 0)
+    private var viewMode = LibraryViewMode.entries.firstOrNull {
+        it.name == viewPreferences.getString("mode", null)
+    } ?: LibraryViewMode.FLOW
+    private var browseList: LibraryBrowseList? = null
+    private var menuOpen = false
+    private lateinit var viewMenu: LibraryViewMenu
     private var source: List<Album>? = null
     private var focusKey = saved?.getString("collection.focus")
     private var searchOrigin = saved?.getString("collection.origin")
@@ -84,9 +93,10 @@ internal class CollectionPresenter(
 
     private fun syncFlowActive() {
         val enabled = active && ui.browse.isVisible && (!playlistModal || detail != null)
+        syncTrackSurface()
         appearance.show(active, ui.browse.isVisible, destination == Destination.SETTINGS,
             if (detail != null) ui.trackAnchor else null)
-        ui.flow.setActive(enabled)
+        ui.flow.setActive(enabled && browseList == null)
         ui.title.suspendScroll(!enabled || ui.flow.isScrolling)
         ui.artist.suspendScroll(!enabled || ui.flow.isScrolling)
     }
@@ -114,7 +124,7 @@ internal class CollectionPresenter(
 
     private val global = GlobalSearchPage(context, artwork, scope, insets, saved,
         model::setGlobalSearch, ::openGlobalCollection, { tracks, index ->
-            playTracks(tracks, index, null)
+            playTracks(tracks, index, null, "global_search")
         }, { anchor, track -> songActions.show(anchor, track) })
 
     private fun openGlobalCollection(album: Album) {
@@ -126,6 +136,7 @@ internal class CollectionPresenter(
 
     val back = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() {
+            if (viewMenu.close()) return
             if (ViewCompat.getRootWindowInsets(ui.root)?.isVisible(WindowInsetsCompat.Type.ime()) == true) {
                 insets.hide(WindowInsetsCompat.Type.ime())
                 return
@@ -150,7 +161,8 @@ internal class CollectionPresenter(
         }
         ui.trackList.adapter = adapter
         ui.trackList.setOnItemClickListener { _, _, position, _ ->
-            visibleTracks.getOrNull(position)?.let { track -> collectionPositions[track.uri.toString()]?.let { play(it) } }
+            visibleTracks.getOrNull(ui.trackList.trackPosition(position))
+                ?.let { track -> collectionPositions[track.uri.toString()]?.let { play(it) } }
         }
         ui.trackAnchor.setOnClickListener { closeAlbum() }
         ui.trackBack.setOnClickListener { closeAlbum() }
@@ -174,8 +186,9 @@ internal class CollectionPresenter(
         ui.singerBack.setOnClickListener { leaveSinger() }
         ui.sortToggle.setOnClickListener { sortCollections(!model.collectionDescending) }
         syncCategorySelection()
-        ui.flow.onFocus = { album ->
+        ui.flow.onFocus = focus@ { album ->
             if (destination != Destination.SEARCH) {
+                if (browseList != null) return@focus
                 focusKey = album.key
                 focusIndex = ui.flow.selectedIndex
                 showCaption(album)
@@ -184,26 +197,17 @@ internal class CollectionPresenter(
         ui.flow.onArtworkFocusChanged = appearance::focusChanged
         ui.flow.onFocusedArtwork = appearance::focused
         ui.flow.onNearbyArtwork = appearance::nearbyArtwork
-        ui.flow.onOpen = { item ->
-            when {
-                item.creation -> workflows.start()
-                !searching && category == Category.SINGER && singerKey == null -> enterSinger(item)
-                else -> openAlbum(item)
-            }
+        ui.flow.onOpen = ::openBrowseItem
+        ui.filter.setOnClickListener {
+            browseList?.focusedKey?.let { focusKey = it }
+            refresh()
         }
-        ui.filter.setOnClickListener { refresh() }
         ui.appearanceSettings.libraryBrowsing.setOnClickListener { dialog.show() }
-        ui.find.setOnClickListener {
-            if (detail != null) closeAlbum(animate = false)
-            searchOrigin = focusKey
-            originIndex = focusIndex
-            search(true)
-            model.setGlobalSearch(searchOptions)
-            ui.searchPill.query.requestFocus()
-            ui.searchPill.query.post {
-                if (searching && ui.searchPill.query.hasFocus()) insets.show(WindowInsetsCompat.Type.ime())
-            }
-        }
+        viewMenu = LibraryViewMenu(ui.headingControls, ui.find, viewMode,
+            onSelect = ::switchView, onOpenChanged = { open ->
+                menuOpen = open
+                syncBack()
+            })
         ui.searchPill.query.setText(searchOptions.query)
         ui.searchPill.query.setSelection(ui.searchPill.query.length())
         ui.searchPill.query.doAfterTextChanged {
@@ -277,8 +281,72 @@ internal class CollectionPresenter(
         }
     }
 
+    private fun openBrowseItem(item: Album) {
+        if (browseList != null) focusKey = item.key
+        viewMenu.close()
+        when {
+            item.creation -> workflows.start()
+            !searching && category == Category.SINGER && singerKey == null -> enterSinger(item)
+            else -> openAlbum(item)
+        }
+    }
+
+    private fun switchView(next: LibraryViewMode) {
+        if (next == viewMode) return
+        browseList?.focusedKey?.let { focusKey = it }
+        viewMode = next
+        viewPreferences.edit().putString("mode", next.name).apply()
+        removeBrowseList()
+        source?.let { submitBrowseItems(it, focusKey) }
+        val content = browseList ?: ui.flow
+        val visible = ui.coverGroup.isVisible
+        ui.flow.isVisible = visible && browseList == null
+        if (!ui.footer.split) ui.info.isVisible = visible && browseList == null
+        syncBrowseCaption()
+        syncFlowActive()
+        content.alpha = if (visible && content.pillAnimationsEnabled()) 0f else 1f
+        if (content.alpha == 0f) content.animate().alpha(1f).setDuration(170).start()
+    }
+
+    private fun submitBrowseItems(items: List<Album>, key: String?) {
+        if (viewMode == LibraryViewMode.FLOW || searching) {
+            ui.flow.submit(items, key, artwork, focusIndex)
+            return
+        }
+        val list = browseList ?: LibraryBrowseList(
+            context, viewMode == LibraryViewMode.GRID, artwork, ::openBrowseItem
+        ).also {
+            browseList = it
+            ui.coverGroup.addView(it, LinearLayout.LayoutParams(-1, 0, 1f))
+        }
+        list.submit(items, key)
+    }
+
+    private fun removeBrowseList() {
+        ui.flow.animate().cancel()
+        ui.flow.alpha = 1f
+        browseList?.let {
+            it.animate().cancel()
+            ui.coverGroup.removeView(it)
+        }
+        browseList = null
+    }
+
+    private fun openLibrarySearch() {
+        if (detail != null) closeAlbum(animate = false)
+        searchOrigin = focusKey
+        originIndex = focusIndex
+        search(true)
+        model.setGlobalSearch(searchOptions)
+        ui.searchPill.query.requestFocus()
+        ui.searchPill.query.post {
+            if (searching && ui.searchPill.query.hasFocus()) insets.show(WindowInsetsCompat.Type.ime())
+        }
+    }
+
     private fun navigate(next: Destination) {
         if (destination == next) return
+        viewMenu.close()
         songActions.dismiss()
         if (searching && next != Destination.LIBRARY) {
             ui.searchPill.query.clearFocus()
@@ -330,12 +398,17 @@ internal class CollectionPresenter(
     }
 
     private fun syncBack() {
+        syncTrackSurface()
         syncRefreshButton(model.state.value.isLoading)
         onBrowseSearchVisibilityChanged(detail == null && (
             destination == Destination.SEARCH || (destination == Destination.LIBRARY && searching)
         ))
-        back.isEnabled = destination != Destination.LIBRARY || searching || singerKey != null || detail != null || ui.detail.isVisible
+        back.isEnabled = menuOpen || destination != Destination.LIBRARY || searching || singerKey != null || detail != null || ui.detail.isVisible
         syncBrowseCaption()
+    }
+
+    private fun syncTrackSurface() {
+        onTrackSurfaceVisibilityChanged(active && ui.libraryStage.isVisible && ui.detail.isVisible)
     }
 
     private fun syncBrowseCaption() {
@@ -354,6 +427,7 @@ internal class CollectionPresenter(
         if (album.compilation) R.string.various_artists else R.string.unknown_artist
     )
     private fun search(value: Boolean) {
+        if (value) removeBrowseList()
         searching = value
         ui.heading.visibility = if (value) View.INVISIBLE else View.VISIBLE
         ui.searchBar.isVisible = value
@@ -451,16 +525,21 @@ internal class CollectionPresenter(
 
     private fun play(index: Int, shuffle: Boolean? = null) {
         val album = detail ?: return
-        playTracks(album.tracks, index, shuffle)
+        val source = when {
+            album.liked -> album.key
+            album.isPlaylist -> album.key
+            else -> "album:${album.key}"
+        }
+        playTracks(album.tracks, index, shuffle, source)
     }
 
-    private fun playTracks(tracks: List<Track>, index: Int, shuffle: Boolean?) {
+    private fun playTracks(tracks: List<Track>, index: Int, shuffle: Boolean?, source: String) {
         if (index !in tracks.indices) return
         if (!playback.state.value.isConnected) {
             Toast.makeText(context, R.string.playback_connection_error, Toast.LENGTH_SHORT).show()
             return
         }
-        playback.play(tracks, index, shuffle)
+        playback.play(tracks, index, shuffle, source)
         showPlayer()
     }
 
@@ -480,7 +559,12 @@ internal class CollectionPresenter(
         ui.trackAlbumTitle.text = title(album)
         ui.trackAlbumArtist.isVisible = !album.isPlaylist && (album.artist != null || album.compilation)
         ui.trackAlbumArtist.text = if (ui.trackAlbumArtist.isVisible) artist(album) else null
-        ui.trackAlbumStatistics.text = collectionStatistics(album)
+        val statistics = collectionStatistics(album)
+        val year = if (album.isPlaylist) null else
+            album.tracks.mapNotNull { releaseYear(it.metadata) }.distinct().singleOrNull()
+        ui.trackAlbumStatistics.text = if (year == null) statistics
+            else context.getString(R.string.library_track_year_statistics, year, statistics)
+        ui.trackArtwork.bind(album, artwork, scope, model.artworkPalettes, model.appearancePreferences.load())
         ui.trackActions.isVisible = album.playlist != null
         updateTrackResults(focus, listPosition)
         syncTrackPlaybackActions()
@@ -550,16 +634,21 @@ internal class CollectionPresenter(
     }
 
     private fun syncCategorySelection() {
-        ui.categoryPill.select(when (category) {
+        val selected = when (category) {
             Category.ALL -> ui.categoryAll
             Category.ALBUMS -> ui.categoryAlbums
             Category.PLAYLISTS -> ui.categoryPlaylists
             Category.SINGER -> ui.categorySinger
-        })
+        }
+        ui.categoryPill.select(selected)
+        if (ui.categoryPill.width > ui.categoryWindow.width) {
+            ui.categoryWindow.smoothScrollTo((selected.left + selected.right - ui.categoryWindow.width) / 2, 0)
+        }
         ui.sortToggle.showDirection(model.collectionDescending)
     }
 
     private fun sortCollections(descending: Boolean) {
+        browseList?.focusedKey?.let { focusKey = it }
         model.sortCollections(descending)
         syncCategorySelection()
     }
@@ -628,7 +717,7 @@ internal class CollectionPresenter(
                 model.savedPlaylistKey = null
                 if (detail == null) focusKey = pending
             }
-            ui.flow.submit(items, focusKey, artwork, focusIndex)
+            submitBrowseItems(items, focusKey)
         }
         if (detailKey != null && (ready || detail?.isPlaylist == true)) {
             val updated = items.firstOrNull { it.key == detailKey }
@@ -660,9 +749,10 @@ internal class CollectionPresenter(
         }
         ui.message.isVisible = status != null
         ui.status.isVisible = !accessAlongsideCassettes
-        ui.flow.isVisible = showCassettes
+        ui.flow.isVisible = showCassettes && browseList == null
         ui.coverGroup.isVisible = showCassettes
-        if (ui.footer.split) syncBrowseCaption() else ui.info.isVisible = showCassettes
+        if (ui.footer.split) syncBrowseCaption() else ui.info.isVisible = showCassettes && browseList == null
+        ui.flow.setActive(active && ui.browse.isVisible && (!playlistModal || detail != null) && browseList == null)
         if (status != null) {
             ui.status.setText(status)
             ui.libraryAction.isVisible = status != R.string.loading_library
@@ -736,16 +826,20 @@ internal class CollectionPresenter(
             else ui.miniCover.bind(scope, R.drawable.ic_player_cassette) { size ->
                 artwork.lookup(id.toUri(), size)
             }
-            val position = ui.trackList.focusedPosition
-            adapter.notifyDataSetChanged()
-            if (detail != null) ui.trackList.restoreFocus(position)
         }
+        if (changed || player.isPlaying != previous?.isPlaying) adapter.updatePlayingRows(player)
+        if (changed || player.shuffleEnabled != previous?.shuffleEnabled) syncTrackPlaybackActions()
     }
 
     private fun syncTrackPlaybackActions() {
         val playable = playback.state.value.isConnected && detail?.tracks?.isNotEmpty() == true
         ui.trackPlay.isEnabled = playable
         ui.trackShuffle.isEnabled = playable
+        val player = playback.state.value
+        val shuffled = player.shuffleEnabled && detail?.tracks?.any { it.uri.toString() == player.mediaId } == true
+        val tint = android.content.res.ColorStateList.valueOf(if (shuffled) gold else ivory)
+        ui.trackShuffle.iconTint = tint
+        ui.trackShuffle.setTextColor(tint)
     }
 
     fun setActive(value: Boolean) {
@@ -754,7 +848,10 @@ internal class CollectionPresenter(
         global.setArtworkActive(value)
         syncRefreshButton(model.state.value.isLoading)
         if (value) showRefreshResult()
-        if (!value) songActions.dismiss()
+        if (!value) {
+            viewMenu.close()
+            songActions.dismiss()
+        }
         syncFlowActive()
         if (value && !playlistModal && model.playlistDraft != null) workflows.resume()
     }
@@ -765,7 +862,7 @@ internal class CollectionPresenter(
         out.putString("collection.singer", singerKey)
         out.putInt("collection.singerPosition", singerPosition)
         out.putString("collection.destination", destination.name)
-        out.putString("collection.focus", focusKey)
+        out.putString("collection.focus", if (detail == null) browseList?.focusedKey ?: focusKey else focusKey)
         out.putString("collection.origin", searchOrigin)
         out.putInt("collection.originIndex", originIndex)
         out.putInt("collection.focusIndex", focusIndex)
@@ -780,9 +877,11 @@ internal class CollectionPresenter(
 
     fun dispose() {
         setActive(false)
+        removeBrowseList()
         appearance.dispose()
         workflows.dispose()
         ui.miniCover.clear()
+        ui.trackArtwork.clear()
         trackMotion.dispose()
         dialog.dismiss()
         ui.browse.animate().cancel()
@@ -800,24 +899,23 @@ internal class CollectionPresenter(
             val row = convertView?.tag as? AlbumTrackBinding ?: AlbumTrackBinding.inflate(inflater, parent, false)
             row.root.tag = row
             val track = getItem(position)
-            val selected = track.uri.toString() == mediaId
             val title = track.metadata.title ?: context.getString(R.string.unknown_track)
             row.title.text = title
-            row.title.setTextColor(if (selected) gold else ivory)
-            row.title.contentDescription = context.getString(
-                if (selected) R.string.library_track_playing_title else R.string.library_track_play_title,
-                title,
-            )
+            val album = trackAlbum
+            val showArtist = album?.isPlaylist == true || album?.compilation == true ||
+                (track.metadata.artist != null && track.metadata.artist != album?.artist)
+            row.artist.isVisible = showArtist
+            row.artist.text = if (showArtist) track.metadata.artist ?: context.getString(R.string.unknown_artist) else ""
             val ordinal = (collectionPositions[track.uri.toString()] ?: position) + 1
             row.number.text = (track.metadata.trackNumber?.takeIf { trackAlbum?.isPlaylist != true && it > 0 }
                 ?: ordinal).toString()
-            row.number.setTextColor(if (selected) gold else context.getColor(R.color.takto_portrait_secondary))
+            bindPlaying(row, track, playback.state.value)
             row.duration.text = track.durationMs?.takeIf { it > 0 }?.let { DateUtils.formatElapsedTime(it / 1000) }.orEmpty()
             row.title.setOnClickListener {
                 val displayedPosition = if (visibleTracks.getOrNull(position)?.uri == track.uri) position
                     else visibleTracks.indexOfFirst { it.uri == track.uri }
                 if (displayedPosition >= 0) {
-                    ui.trackList.performItemClick(row.root, displayedPosition, getItemId(displayedPosition))
+                    ui.trackList.performTrackClick(row.root, displayedPosition, getItemId(displayedPosition))
                 }
             }
             row.trackRowOptions.contentDescription = context.getString(R.string.library_track_options_title, title)
@@ -825,6 +923,29 @@ internal class CollectionPresenter(
                 songActions.show(it, track)
             }
             return row.root
+        }
+
+        fun updatePlayingRows(player: PlaybackState) {
+            for (index in 0 until ui.trackList.childCount) {
+                val row = ui.trackList.getChildAt(index).tag as? AlbumTrackBinding ?: continue
+                val position = ui.trackList.trackPosition(ui.trackList.firstVisiblePosition + index)
+                val track = visibleTracks.getOrNull(position) ?: continue
+                bindPlaying(row, track, player)
+            }
+        }
+
+        private fun bindPlaying(row: AlbumTrackBinding, track: Track, player: PlaybackState) {
+            val selected = track.uri.toString() == player.mediaId
+            val moving = selected && player.isPlaying
+            row.root.setBackgroundResource(if (selected) R.drawable.bg_track_playing else 0)
+            row.title.setTextColor(if (selected) gold else ivory)
+            row.title.contentDescription = context.getString(
+                if (selected) R.string.library_track_playing_title else R.string.library_track_play_title,
+                row.title.text,
+            )
+            row.number.setTextColor(if (selected) gold else context.getColor(R.color.takto_portrait_secondary))
+            row.number.visibility = if (moving) View.INVISIBLE else View.VISIBLE
+            row.playingIndicator.isVisible = moving
         }
     }
 }

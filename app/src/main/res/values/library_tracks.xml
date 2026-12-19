@@ -1,5 +1,5 @@
 <resources>
-    <string name="library_close_tracks">Return cassette to Cover Flow</string>
+    <string name="library_close_tracks">Return to Library</string>
     <string name="library_track_actions">Cassette actions</string>
     <string name="library_track_album">Album</string>
     <string name="library_track_playlist">Playlist</string>

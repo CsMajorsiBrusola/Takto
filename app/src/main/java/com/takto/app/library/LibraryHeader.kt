@@ -7,6 +7,7 @@ import android.graphics.drawable.LayerDrawable
 import android.util.AttributeSet
 import android.view.View
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.widget.AppCompatImageButton
@@ -17,35 +18,50 @@ import kotlin.math.ceil
 
 internal class LibraryHeader(context: Context, attrs: AttributeSet) : FrameLayout(context, attrs) {
     private val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-    private val gutter = resources.getDimensionPixelSize(R.dimen.footer_pill_gap)
+    private val portraitMargin = resources.getDimensionPixelSize(R.dimen.footer_portrait_margin)
+    private val clearance = resources.getDimensionPixelSize(R.dimen.library_filter_clearance)
     private lateinit var title: LinearLayout
     private lateinit var categories: View
     private lateinit var controls: View
 
     override fun onFinishInflate() {
         super.onFinishInflate()
-        if (!landscape) return
         val group = findViewById<LinearLayout>(R.id.heading_group)
         title = group.findViewById(R.id.heading_context)
         categories = group.findViewById(R.id.category_controls)
         controls = findViewById(R.id.heading_controls)
         group.removeAllViews()
         group.visibility = GONE
-        title.layoutParams.width = LayoutParams.WRAP_CONTENT
         addView(title, 0)
         addView(categories, 1)
-        setPadding(gutter, paddingTop, gutter, paddingBottom)
+        if (landscape) {
+            title.layoutParams.width = LayoutParams.WRAP_CONTENT
+            val gutter = resources.getDimensionPixelSize(R.dimen.footer_pill_gap)
+            setPadding(gutter, paddingTop, gutter, paddingBottom)
+        }
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        if (!landscape) {
-            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
-            return
-        }
         val width = MeasureSpec.getSize(widthMeasureSpec)
         val innerWidth = (width - paddingLeft - paddingRight).coerceAtLeast(0)
         val freeHeight = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
         controls.measure(MeasureSpec.makeMeasureSpec(innerWidth / 2, MeasureSpec.AT_MOST), freeHeight)
+        if (landscape) {
+            measureLandscape(innerWidth, freeHeight, width, heightMeasureSpec)
+            return
+        }
+        // Portrait already reserves the action width in LibraryHeadingTitle.
+        title.measure(MeasureSpec.makeMeasureSpec(innerWidth, MeasureSpec.EXACTLY), freeHeight)
+        categories.measure(
+            MeasureSpec.makeMeasureSpec((width - 2 * portraitMargin).coerceAtLeast(0), MeasureSpec.EXACTLY),
+            MeasureSpec.makeMeasureSpec(categories.layoutParams.height, MeasureSpec.EXACTLY)
+        )
+        val headerHeight = maxOf(title.measuredHeight, controls.measuredHeight)
+        val height = paddingTop + headerHeight + clearance + categories.measuredHeight + paddingBottom
+        setMeasuredDimension(width, resolveSize(height, heightMeasureSpec))
+    }
+
+    private fun measureLandscape(innerWidth: Int, freeHeight: Int, width: Int, heightMeasureSpec: Int) {
         // Reserve equal space on both sides, regardless of the width of the heading text.
         val back = findViewById<View>(R.id.singer_back)
         val extra = if (back.visibility == VISIBLE) back.layoutParams.width else 0
@@ -66,17 +82,23 @@ internal class LibraryHeader(context: Context, attrs: AttributeSet) : FrameLayou
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
-        if (!landscape) {
-            super.onLayout(changed, left, top, right, bottom)
+        if (landscape) {
+            fun center(view: View, x: Int) {
+                place(view, x, paddingTop + (height - paddingTop - paddingBottom - view.measuredHeight) / 2)
+            }
+            center(title, paddingLeft)
+            center(categories, (width - categories.measuredWidth) / 2)
+            center(controls, width - paddingRight - controls.measuredWidth)
             return
         }
-        place(title, paddingLeft)
-        place(categories, (width - categories.measuredWidth) / 2)
-        place(controls, width - paddingRight - controls.measuredWidth)
+        val headerHeight = maxOf(title.measuredHeight, controls.measuredHeight)
+        place(title, paddingLeft, paddingTop + (headerHeight - title.measuredHeight) / 2)
+        place(controls, width - paddingRight - controls.measuredWidth, paddingTop + headerHeight - controls.measuredHeight)
+        val start = (width - categories.measuredWidth) / 2
+        place(categories, start, paddingTop + headerHeight + clearance)
     }
 
-    private fun place(view: View, left: Int) {
-        val top = paddingTop + (height - paddingTop - paddingBottom - view.measuredHeight) / 2
+    private fun place(view: View, left: Int, top: Int) {
         view.layout(left, top, left + view.measuredWidth, top + view.measuredHeight)
     }
 }
@@ -94,11 +116,27 @@ internal class CategoryControls(context: Context, attrs: AttributeSet) : LinearL
             val label = pill.getChildAt(index) as TextView
             ceil(label.paint.measureText(label.text.toString())).toInt()
         }
-        val minimum = maxOf(button.width, longest + inset / 2)
+        // The outer inset belongs to the pill. Keep a pixel per side for text rounding.
+        val minimum = maxOf(button.width, longest + 2)
         val preferred = maxOf(minimum, longest + inset + button.marginStart)
         val width = resolveSize(reserved + inset + preferred * pill.childCount, widthMeasureSpec)
         pill.layoutParams.width = maxOf(width - reserved, inset + minimum * pill.childCount)
         super.onMeasure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), heightMeasureSpec)
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        super.onLayout(changed, l, t, r, b)
+        // Restore the selected segment when rotation narrows the category viewport.
+        if (!changed) return
+        val window = findViewById<HorizontalScrollView>(R.id.category_window)
+        if (pill.width <= window.width) return
+        for (index in 0 until pill.childCount) {
+            val tab = pill.getChildAt(index)
+            if (tab.isSelected) {
+                window.scrollTo((tab.left + tab.right - window.width) / 2, 0)
+                break
+            }
+        }
     }
 }
 

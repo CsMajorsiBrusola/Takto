@@ -89,7 +89,13 @@ internal class LibraryCatalog(
 ) {
     private val sort = if (descending) LibrarySort.TITLE_DESCENDING else LibrarySort.TITLE_ASCENDING
     private fun ordered(items: List<Album>) = orderCassettes(items, sort, stableKeys = true)
-    val all = ordered(snapshot.albums + playlists) + createCassette
+    val all = buildList {
+        add(createCassette)
+        // Keep the localized Liked Songs cassette and its current tracks.
+        val items = snapshot.albums + playlists
+        items.firstOrNull { it.liked }?.let { add(it) }
+        addAll(ordered(items.filterNot { it.creation || it.liked }))
+    }
     val albums = all.filterNot { it.isPlaylist || it.creation }
     val mixtapes = all.filter { it.isPlaylist || it.creation }
     val singers = ordered(groups.values.map { it.cassette })

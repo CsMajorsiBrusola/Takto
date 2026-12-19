@@ -33,6 +33,12 @@ internal abstract class TrackDao {
     @Query("SELECT * FROM tracks WHERE volume = :volume AND mediaStoreId = :mediaStoreId LIMIT 1")
     abstract suspend fun getMediaTrack(volume: String, mediaStoreId: Long): TrackEntity?
 
+    @Query("SELECT * FROM tracks WHERE volume = :volume AND mediaStoreId IN (:ids)")
+    abstract suspend fun getMediaTracks(volume: String, ids: List<Long>): List<TrackEntity>
+
+    @Query("SELECT DISTINCT volume FROM tracks")
+    abstract suspend fun indexedVolumes(): List<String>
+
     @Query("SELECT * FROM tracks WHERE volume = :volume AND albumId = :albumId ORDER BY discNumber, trackNumber, title COLLATE NOCASE, id")
     abstract fun observeAlbum(volume: String, albumId: Long): Flow<List<TrackEntity>>
 

@@ -22,10 +22,12 @@ import androidx.media3.session.SessionResult
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.takto.app.MainActivity
+import com.takto.app.TaktoApplication
 
 class PlaybackService : MediaSessionService() {
     private lateinit var player: ExoPlayer
     private lateinit var session: MediaSession
+    private lateinit var persistence: PlaybackSessionCoordinator
 
     override fun onCreate() {
         super.onCreate()
@@ -47,22 +49,26 @@ class PlaybackService : MediaSessionService() {
                 .putExtra(MainActivity.EXTRA_SHOW_PLAYER, true),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+        persistence = PlaybackSessionCoordinator(
+            this, player, (application as TaktoApplication).playbackSessionStore,
+        )
         session = MediaSession.Builder(this, player)
             .setSessionActivity(openApp)
-            .setCallback(LocalMediaCallback)
+            .setCallback(LocalMediaCallback())
             .build()
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession = session
 
     override fun onDestroy() {
+        persistence.close()
         session.release()
         player.release()
         super.onDestroy()
     }
 
     @androidx.annotation.OptIn(UnstableApi::class)
-    private object LocalMediaCallback : MediaSession.Callback {
+    private inner class LocalMediaCallback : MediaSession.Callback {
         override fun onConnectAsync(
             session: MediaSession,
             controller: MediaSession.ControllerInfo,
@@ -70,9 +76,18 @@ class PlaybackService : MediaSessionService() {
             val result = MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
             if (controller.uid == Process.myUid()) {
                 result.setAvailableSessionCommands(MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS
-                    .buildUpon().add(QUEUE_COMMAND).build())
+                    .buildUpon().add(QUEUE_COMMAND).add(SOURCE_COMMAND).add(RESTORE_COMMAND).build())
             }
             return Futures.immediateFuture(result.build())
+        }
+
+        override fun onPlayerCommandRequest(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            playerCommand: Int,
+        ): Int {
+            persistence.userCommand(playerCommand)
+            return super.onPlayerCommandRequest(session, controller, playerCommand)
         }
 
         override fun onCustomCommand(
@@ -81,6 +96,16 @@ class PlaybackService : MediaSessionService() {
             customCommand: SessionCommand,
             args: Bundle,
         ): ListenableFuture<SessionResult> {
+            if (controller.uid == Process.myUid()) {
+                when (customCommand) {
+                    SOURCE_COMMAND -> persistence.setSource(args.getString(SOURCE_KEY))
+                    RESTORE_COMMAND -> persistence.restore()
+                    else -> Unit
+                }
+                if (customCommand == SOURCE_COMMAND || customCommand == RESTORE_COMMAND) {
+                    return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                }
+            }
             if (customCommand != QUEUE_COMMAND || controller.uid != Process.myUid()) {
                 return super.onCustomCommand(session, controller, customCommand, args)
             }
@@ -131,6 +156,9 @@ class PlaybackService : MediaSessionService() {
     }
 
     companion object {
+        internal val SOURCE_COMMAND = SessionCommand("com.takto.app.PLAYBACK_SOURCE", Bundle.EMPTY)
+        internal val RESTORE_COMMAND = SessionCommand("com.takto.app.RESTORE_PLAYBACK", Bundle.EMPTY)
+        internal const val SOURCE_KEY = "source"
         internal val QUEUE_COMMAND = SessionCommand("com.takto.app.INSERT_TRACK", Bundle.EMPTY)
         internal const val QUEUE_ITEM = "item"
         internal const val QUEUE_PLAY_NEXT = "play_next"

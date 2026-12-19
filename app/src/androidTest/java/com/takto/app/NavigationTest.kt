@@ -136,14 +136,31 @@ class NavigationTest {
                 assertEquals(category.top, sort.top)
                 assertEquals(dp(8), sort.left - category.right)
                 assertEquals(dp(48), sort.width())
-                if (w >= 320) assertEquals(category.width(), ui.categoryPill.width)
                 assertTrue(abs(pill.left + pill.right - insetLeft - (width - insetRight)) <= 1)
+                if (w < h) {
+                    assertEquals(bounds(ui.navigation).left, category.left)
+                    assertEquals(bounds(ui.navigation).right, sort.right)
+                    assertTrue(category.top - bounds(ui.headingControls).bottom in dp(12)..dp(16))
+                }
+                assertTrue(sort.bottom <= bounds(ui.flow).top)
+                assertTrue(ui.categoryPill.width >= category.width())
+                if (w > h || (w >= 393 && context.resources.configuration.fontScale <= 1f)) {
+                    assertEquals(category.width(), ui.categoryPill.width)
+                }
+                if (ui.categoryPill.width > category.width()) {
+                    assertTrue(ui.categoryWindow.canScrollHorizontally(1))
+                    ui.categoryWindow.scrollTo(ui.categoryPill.width, 0)
+                    assertTrue(bounds(ui.categorySinger).right <= category.right)
+                    assertTrue(bounds(ui.categorySinger).left >= category.left)
+                    ui.categoryWindow.scrollTo(0, 0)
+                }
                 assertFalse(Rect.intersects(pill, bounds(ui.headingControls)))
                 assertFalse(Rect.intersects(pill, bounds(ui.headingTitle)))
                 for (button in listOf(ui.categoryAll, ui.categoryAlbums, ui.categoryPlaylists,
                     ui.categorySinger)) {
                     assertTrue("${button.text} at ${w}dp: ${bounds(button)}", button.width >= dp(48) && button.height >= dp(48))
                     assertTrue(button.paint.measureText(button.text.toString()) <= button.width)
+                    assertTrue(abs(button.width - ui.categoryAll.width) <= 1)
                     assertEquals(0, button.layout.getEllipsisCount(0))
                 }
                 assertEquals(ui.mini.width, ui.navigation.width)

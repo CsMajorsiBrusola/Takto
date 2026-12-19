@@ -1,4 +1,4 @@
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<com.takto.app.library.LibrarySurfaceLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -99,7 +99,7 @@
                         android:id="@+id/sort_toggle"
                         android:layout_width="48dp"
                         android:layout_height="match_parent"
-                        android:layout_marginStart="8dp"
+                        android:layout_marginStart="@dimen/footer_pill_gap"
                         android:padding="0dp"
                         android:background="@drawable/library_category_pill"
                         android:scaleType="center"
@@ -124,8 +124,8 @@
                 <ImageButton
                     android:id="@+id/find"
                     style="@style/LibraryHeaderIcon"
-                    android:src="@drawable/library_search"
-                    android:contentDescription="@string/collection_search" />
+                    android:src="@drawable/ic_library_mode_flow"
+                    android:contentDescription="@string/library_view_mode_flow" />
             </LinearLayout>
         </com.takto.app.library.LibraryHeader>
 
@@ -262,6 +262,12 @@
         android:clickable="true"
         android:visibility="gone">
 
+        <com.takto.app.library.ImmersiveTrackArtwork
+            android:id="@+id/track_artwork"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:importantForAccessibility="no" />
+
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="match_parent"
@@ -364,7 +370,7 @@
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/track_play"
                             style="@style/LibraryTrackActionButton"
-                            android:text="@string/play"
+                            android:text="@string/library_track_play_all"
                             android:textColor="@color/takto_portrait_surface"
                             app:backgroundTint="@color/takto_portrait_primary"
                             app:icon="@drawable/ic_player_play"
@@ -522,4 +528,4 @@
                 android:text="@string/nav_settings" />
         </com.takto.app.ui.NavigationPill>
     </com.takto.app.ui.PillFooter>
-</LinearLayout>
+</com.takto.app.library.LibrarySurfaceLayout>

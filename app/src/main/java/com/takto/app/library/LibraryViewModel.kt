@@ -137,7 +137,7 @@ internal class LibraryViewModel(application: Application) : AndroidViewModel(app
                                 resources.getQuantityString(R.plurals.library_track_song_count, songs, songs))
                         }
                         LibraryCatalog(snapshot, reverse, groups,
-                            playlistCassettes(snapshot, playlists, likedPlaylistTitle))
+                            playlistCassettes(snapshot, playlists, likedPlaylistTitle, alwaysIncludeLiked = true))
                     }
                 }
         }
