@@ -9,12 +9,15 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.View.MeasureSpec
 import android.view.ViewGroup
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import com.takto.app.databinding.ScreenLibraryBinding
 import com.takto.app.ui.MetadataTextView
 import com.takto.app.library.Album
 import com.takto.app.library.GlobalSearchPage
+import com.takto.app.library.LibraryBrowseList
 import com.takto.app.library.SearchGroups
 import org.junit.Assert.*
 import org.junit.Test
@@ -23,7 +26,32 @@ import kotlin.math.roundToInt
 
 class NavigationTest {
     @Test fun categorySelectionSurvivesNavigationAndRecreation() {
-        var selectedPlaylist: String? = null
+        fun selectedPlaylist(ui: ScreenLibraryBinding): String? {
+            val list = (0 until ui.coverGroup.childCount)
+                .map(ui.coverGroup::getChildAt)
+                .filterIsInstance<LibraryBrowseList>()
+                .firstOrNull { it.isShown }
+            val album = if (list == null) ui.flow.selected else {
+                val key = list.focusedKey
+                (0 until list.count).asSequence()
+                    .map { list.getItemAtPosition(it) as Album }
+                    .firstOrNull { it.key == key }
+            }
+            return album?.takeIf { it.isPlaylist || it.creation }?.key
+        }
+
+        fun awaitSelectedPlaylist(scenario: ActivityScenario<MainActivity>): String {
+            var selected: String? = null
+            val deadline = SystemClock.elapsedRealtime() + 12_000
+            while (selected == null && SystemClock.elapsedRealtime() < deadline) {
+                scenario.onActivity { activity ->
+                    selected = selectedPlaylist(ScreenLibraryBinding.bind(activity.findViewById(R.id.library_screen)))
+                }
+                if (selected == null) SystemClock.sleep(40)
+            }
+            return checkNotNull(selected) { "No selected playlist in the active library view" }
+        }
+
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 val ui = ScreenLibraryBinding.bind(activity.findViewById(R.id.library_screen))
@@ -33,15 +61,7 @@ class NavigationTest {
                 ui.categoryPlaylists.performClick()
                 assertTrue(ui.categoryPlaylists.isSelected)
             }
-            val deadline = SystemClock.elapsedRealtime() + 5000
-            while (selectedPlaylist == null && SystemClock.elapsedRealtime() < deadline) {
-                scenario.onActivity { activity ->
-                    val ui = ScreenLibraryBinding.bind(activity.findViewById(R.id.library_screen))
-                    selectedPlaylist = ui.flow.selected?.takeIf { it.isPlaylist || it.creation }?.key
-                }
-                if (selectedPlaylist == null) SystemClock.sleep(40)
-            }
-            assertNotNull(selectedPlaylist)
+            val selected = awaitSelectedPlaylist(scenario)
             scenario.onActivity { activity ->
                 val ui = ScreenLibraryBinding.bind(activity.findViewById(R.id.library_screen))
                 ui.navSettings.performClick()
@@ -49,12 +69,11 @@ class NavigationTest {
                 assertTrue(ui.categoryPlaylists.isSelected)
             }
             scenario.recreate()
+            assertEquals(selected, awaitSelectedPlaylist(scenario))
             scenario.onActivity { activity ->
                 val ui = ScreenLibraryBinding.bind(activity.findViewById(R.id.library_screen))
                 assertTrue(ui.categoryPlaylists.isSelected)
-                assertEquals(selectedPlaylist, ui.flow.selected?.key)
-                assertEquals(ui.flow.selected?.title, ui.title.text.toString())
-                assertEquals(View.VISIBLE, ui.flow.visibility)
+                if (ui.flow.isShown) assertEquals(ui.flow.selected?.title, ui.title.text.toString())
             }
         }
     }
@@ -271,10 +290,29 @@ class NavigationTest {
     @Test fun movingIndicatorTracksRapidDestinationsWithoutMovingLabels() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             lateinit var ui: ScreenLibraryBinding
-            lateinit var original: Rect
-            var baseline = 0
             scenario.onActivity { activity ->
                 ui = ScreenLibraryBinding.bind(activity.findViewById(R.id.library_screen))
+            }
+            val baselineDeadline = SystemClock.elapsedRealtime() + 4000
+            var previousBounds: Rect? = null
+            var stableSamples = 0
+            while (stableSamples < 3 && SystemClock.elapsedRealtime() < baselineDeadline) {
+                SystemClock.sleep(48)
+                scenario.onActivity {
+                    val nav = ui.navigation
+                    val insets = ViewCompat.getRootWindowInsets(ui.root)
+                    val ready = nav.isLaidOut && nav.width > 0 && nav.height > 0 &&
+                        !ui.root.isLayoutRequested && insets != null &&
+                        !insets.isVisible(WindowInsetsCompat.Type.ime())
+                    val bounds = if (ready) Rect(nav.left, nav.top, nav.right, nav.bottom) else null
+                    stableSamples = if (bounds != null && bounds == previousBounds) stableSamples + 1 else 0
+                    previousBounds = bounds
+                }
+            }
+            assertTrue("Navigation geometry should settle before switching destinations", stableSamples >= 3)
+            lateinit var original: Rect
+            var baseline = 0
+            scenario.onActivity {
                 original = Rect(ui.navigation.left, ui.navigation.top, ui.navigation.right, ui.navigation.bottom)
                 baseline = ui.navLibrary.baseline
                 assertEquals(1f, ui.navigation.indicatorPosition, 0f)

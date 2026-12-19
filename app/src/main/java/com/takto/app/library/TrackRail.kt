@@ -131,7 +131,8 @@ internal class TrackRail(context: Context, attrs: AttributeSet) : ListView(conte
     private fun portraitOffset(position: Int, viewport: Int): Int =
         (position * rowHeight + (rowHeight - viewport) / 2).coerceIn(0, scrollLimit(viewport))
 
-    private fun currentOffset() = trackPosition(firstVisiblePosition) * rowHeight - (getChildAt(0)?.top ?: 0)
+    private fun currentOffset() =
+        trackPosition(firstVisiblePosition).coerceAtLeast(0) * rowHeight - (getChildAt(0)?.top ?: 0)
 
     private fun portraitCenter(): Float {
         val limit = scrollLimit(height)
@@ -193,7 +194,7 @@ internal class TrackRail(context: Context, attrs: AttributeSet) : ListView(conte
 
     private fun updateRows() {
         if (childCount == 0 || height == 0) return
-        val center = if (focusAxis == null) portraitCenter() else centerFor(height)
+        val center = if (focusAxis == null && !hasHero) portraitCenter() else centerFor(height)
         val closest = portraitTarget?.coerceIn(0, (rowCount - 1).coerceAtLeast(0))?.let { adapterPosition(it) - firstVisiblePosition }
             ?: (0 until childCount).filter { getChildAt(it).tag is AlbumTrackBinding }.minByOrNull { index ->
                 val child = getChildAt(index)

@@ -42,7 +42,6 @@ internal class CollectionPresenter(
     pickPhoto: () -> Unit = {},
     private val onBrowseSearchVisibilityChanged: (Boolean) -> Unit,
     saved: Bundle?,
-    private val onTrackSurfaceVisibilityChanged: (Boolean) -> Unit = {},
 ) {
     private val context = ui.root.context
     private val inflater = LayoutInflater.from(context)
@@ -93,7 +92,6 @@ internal class CollectionPresenter(
 
     private fun syncFlowActive() {
         val enabled = active && ui.browse.isVisible && (!playlistModal || detail != null)
-        syncTrackSurface()
         appearance.show(active, ui.browse.isVisible, destination == Destination.SETTINGS,
             if (detail != null) ui.trackAnchor else null)
         ui.flow.setActive(enabled && browseList == null)
@@ -203,7 +201,8 @@ internal class CollectionPresenter(
             refresh()
         }
         ui.appearanceSettings.libraryBrowsing.setOnClickListener { dialog.show() }
-        viewMenu = LibraryViewMenu(ui.headingControls, ui.find, viewMode,
+        ui.find.setOnClickListener { openLibrarySearch() }
+        viewMenu = LibraryViewMenu(ui.headingControls, ui.libraryViewMode, viewMode,
             onSelect = ::switchView, onOpenChanged = { open ->
                 menuOpen = open
                 syncBack()
@@ -334,6 +333,7 @@ internal class CollectionPresenter(
 
     private fun openLibrarySearch() {
         if (detail != null) closeAlbum(animate = false)
+        browseList?.focusedKey?.let { focusKey = it }
         searchOrigin = focusKey
         originIndex = focusIndex
         search(true)
@@ -398,17 +398,12 @@ internal class CollectionPresenter(
     }
 
     private fun syncBack() {
-        syncTrackSurface()
         syncRefreshButton(model.state.value.isLoading)
         onBrowseSearchVisibilityChanged(detail == null && (
             destination == Destination.SEARCH || (destination == Destination.LIBRARY && searching)
         ))
         back.isEnabled = menuOpen || destination != Destination.LIBRARY || searching || singerKey != null || detail != null || ui.detail.isVisible
         syncBrowseCaption()
-    }
-
-    private fun syncTrackSurface() {
-        onTrackSurfaceVisibilityChanged(active && ui.libraryStage.isVisible && ui.detail.isVisible)
     }
 
     private fun syncBrowseCaption() {
@@ -433,6 +428,7 @@ internal class CollectionPresenter(
         ui.searchBar.isVisible = value
         syncSearchFilters()
         syncBack()
+        syncFlowActive()
     }
 
     private fun syncSearchFilters() {

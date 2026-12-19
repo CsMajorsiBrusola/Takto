@@ -27,7 +27,6 @@
     </style>
     <style name="LibraryHeadingTitle">
         <item name="android:layout_width">match_parent</item>
-        <item name="android:layout_marginEnd">96dp</item>
         <item name="android:minHeight">48dp</item>
         <item name="android:gravity">center_vertical</item>
         <item name="android:maxLines">1</item>

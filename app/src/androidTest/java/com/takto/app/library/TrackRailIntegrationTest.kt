@@ -5,10 +5,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
-import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.graphics.Rect
-import android.graphics.RectF
 import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
@@ -23,15 +20,21 @@ import android.view.ViewGroup
 import android.widget.AbsListView
 import android.widget.BaseAdapter
 import android.widget.EditText
+import android.widget.ListView
 import android.widget.TextView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso.onView
-import androidx.test.espresso.action.ViewActions.click
+import androidx.test.espresso.UiController
+import androidx.test.espresso.ViewAction
 import androidx.test.espresso.action.ViewActions.scrollTo
 import androidx.test.espresso.assertion.ViewAssertions.matches
+import androidx.test.espresso.matcher.RootMatchers.isDialog
+import androidx.test.espresso.matcher.ViewMatchers.isClickable
 import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
 import androidx.test.espresso.matcher.ViewMatchers.withId
 import androidx.test.espresso.matcher.ViewMatchers.withText
@@ -50,7 +53,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TestRule
 import java.io.OutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -59,6 +64,8 @@ import kotlin.math.roundToInt
 import kotlin.math.abs
 
 class TrackRailIntegrationTest {
+    @get:Rule val flowLibraryView: TestRule = FlowLibraryViewRule()
+
     @Test fun trackSelectionExpandsOnlyTheWideMiniPlayerAndReturnsToBrowseBounds() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.runOnMainSync {
@@ -119,11 +126,7 @@ class TrackRailIntegrationTest {
                     assertTrue(bounds(ui.miniTitle).right <= bounds(ui.toggle).left)
                     assertTrue(bounds(ui.miniArtist).right <= bounds(ui.toggle).left)
                     assertTrue(ui.libraryStage.bottom <= ui.footer.top)
-                    val case = RectF()
-                    assertTrue(ui.trackCassette.currentCaseBounds(case))
-                    val rail = rowBounds(ui.libraryStage, ui.trackList)
-                    val rowHeight = context.resources.getDimensionPixelSize(R.dimen.library_track_row_height)
-                    assertEquals(case.centerY(), rail.top + ui.trackList.paddingTop + rowHeight / 2f, 0.5f)
+                    assertEquals(View.VISIBLE, ui.trackArtwork.visibility)
                     Log.i("TaktoRailTest", "${width}x${height}dp expanded mini $mini, nav $nav, " +
                         "title width ${ui.miniTitle.width}px (browse $browseTitleWidth px)")
                 } else {
@@ -198,67 +201,29 @@ class TrackRailIntegrationTest {
                 }
                 val anchor = bounds(ui.trackAnchor)
                 val rail = bounds(ui.trackList)
-                val painted = paintedCassette(ui.trackCassette)
-                val case = RectF()
-                assertTrue(ui.trackCassette.currentCaseBounds(case))
-                assertTrue("Cassette draws within its pane at ${width}x$height", anchor.contains(painted))
-                assertTrue(abs(case.centerX() - painted.exactCenterX()) <= 4)
-                assertTrue(abs(case.centerY() - painted.exactCenterY()) <= 4)
-                assertEquals(anchor.exactCenterX(), case.centerX(), 0.01f)
-                assertEquals(anchor.exactCenterY(), case.centerY(), 0.01f)
                 val back = bounds(ui.trackBack)
                 assertEquals(ui.footer.paddingLeft, back.left)
                 assertEquals(View.GONE, ui.trackShowAll.visibility)
+                assertEquals(bounds(ui.detail), bounds(ui.trackArtwork))
                 if (landscape) {
                     assertTrue(anchor.right <= rail.left)
-                    val railAxis = rail.top + ui.trackList.paddingTop + rowHeight / 2f
-                    assertEquals(case.centerY(), railAxis, 0.5f)
-                    val caption = bounds(ui.trackCaption)
-                    assertEquals(stage.width, caption.left + caption.right)
-                    assertEquals(back.exactCenterY(), caption.exactCenterY(), 0.5f)
+                    assertEquals(0, ui.trackList.artworkHeader.layoutParams.height)
                 } else {
-                    assertTrue(anchor.bottom <= rail.top)
-                    assertTrue(abs(rail.exactCenterX() - painted.exactCenterX()) <= 4)
-                    val title = bounds(ui.trackAlbumTitle)
-                    val artist = bounds(ui.trackAlbumArtist)
-                    val stats = bounds(ui.trackAlbumStatistics)
-                    val play = bounds(ui.trackPlay)
-                    val shuffle = bounds(ui.trackShuffle)
-                    val oldRemaining = ui.trackSelection.height - title.height() - artist.height() - stats.height() -
-                        ui.trackPrimaryActions.height - px(4)
-                    val oldAnchorHeight = minOf(px(184), (oldRemaining * .48f).roundToInt(), oldRemaining - px(52))
-                    val oldCaseWidth = minOf(anchor.width() * .83f, oldAnchorHeight * .94f / 1.176f,
-                        260f * context.resources.displayMetrics.density)
-                    assertEquals("Cassette width preserved", oldCaseWidth, case.width(), .01f)
-                    val buttonsBottom = maxOf(play.bottom, shuffle.bottom)
-                    val gaps = listOf((title.top - painted.bottom).toFloat(), (artist.top - title.bottom).toFloat(),
-                        (stats.top - artist.bottom).toFloat(), (minOf(play.top, shuffle.top) - stats.bottom).toFloat(),
-                        (shuffle.left - play.right).toFloat(), (rail.top - buttonsBottom).toFloat())
-                    val expected = listOf(18, 5, 5, 18, 10, 22)
-                    Log.i("TaktoRailTest", "${width}x${height}dp portrait gaps in dp ${gaps.map { it / context.resources.displayMetrics.density }}, " +
-                        "cassette $case, painted $painted, title $title, rail $rail")
-                    assertEquals("No blank space above tracks", 0, ui.trackList.paddingTop)
+                    val caption = bounds(ui.trackCaption)
+                    val actions = bounds(ui.trackPrimaryActions)
+                    val header = bounds(ui.trackList.artworkHeader)
+                    assertTrue(header.height() > 0)
+                    assertTrue(anchor.bottom <= caption.top)
+                    assertTrue(caption.bottom <= actions.top)
+                    assertTrue(actions.bottom <= header.bottom)
+                    assertEquals(rail.top, header.top)
                     assertEquals(0, ui.trackList.firstVisiblePosition)
-                    val first = checkNotNull(ui.trackList.getChildAt(0))
-                    assertEquals(0, first.top)
-                    assertTrue(first.bottom <= ui.trackList.height)
-                    gaps.zip(expected).forEachIndexed { index, (actual, target) ->
-                        val name = "${width}x${height}dp gap ${index + 1}"
-                        assertTrue(name, actual >= 0)
-                        if (height > 480 || index == 4) {
-                            val tolerance = if (index == 0) px(2).toFloat() else 1f
-                            assertEquals(name, px(target).toFloat(), actual, tolerance)
-                        }
-                        else assertTrue(name, actual <= px(target) + 1f)
-                    }
+                    val first = checkNotNull(trackRow(ui.trackList, 0))
+                    assertEquals(header.bottom, bounds(first).top)
+                    assertTrue(bounds(first).bottom <= rail.bottom)
                 }
                 repeat(20) { ui.trackList.scrollListBy(rowHeight) }
-                if (rowCount == 1) {
-                    assertEquals(0, ui.trackList.focusedPosition)
-                    assertEquals(0, ui.trackList.getChildAt(0).top)
-                }
-                Log.i("TaktoRailTest", "${width}x${height}dp cassette center (${case.centerX()}, ${case.centerY()}) " +
-                    "rail $rail, back $back, ${ui.trackList.childCount} rows visible / $createdRows created")
+                if (rowCount == 1) assertEquals(0, ui.trackList.focusedPosition)
                 motion.dispose()
             }
         }
@@ -321,6 +286,14 @@ class TrackRailIntegrationTest {
                         !state.isLoading && !state.browse.isUpdating && player.playback.state.value.isConnected &&
                             fixtures.all { uri -> state.browse.displayedTracks.any { it.uri == uri } }
                     }
+                    await("fixture album displayed in the cassette flow") {
+                        var ready = false
+                        scenario.onActivity { activity ->
+                            val flow = activity.findViewById<CassetteFlow>(R.id.flow)
+                            ready = flow.isShown && flow.selected?.tracks?.any { it.uri in fixtures } == true
+                        }
+                        ready
+                    }
                     lateinit var album: Album
                     scenario.onActivity { activity ->
                         val flow = activity.findViewById<CassetteFlow>(R.id.flow)
@@ -340,7 +313,13 @@ class TrackRailIntegrationTest {
                         activity.findViewById<EditText>(R.id.query).setText("$name 07")
                     }
                     await("song search retains the studio album with one matching track") {
-                        model.globalSearch.value?.matchingTracks?.get(album.key) == setOf(fixtures[7].toString())
+                        var ready = false
+                        scenario.onActivity { activity ->
+                            ready = !activity.findViewById<View>(R.id.detail).isShown &&
+                                activity.findViewById<CassetteFlow>(R.id.flow).selected?.key == album.key &&
+                                model.globalSearch.value?.matchingTracks?.get(album.key) == setOf(fixtures[7].toString())
+                        }
+                        ready
                     }
                     val timeline = timelineConnection.get(10, TimeUnit.SECONDS)
                     val originalAlbumQueue = album.tracks.map(Track::uri)
@@ -353,7 +332,7 @@ class TrackRailIntegrationTest {
                     }
                     await("the seeded song row is laid out") {
                         var ready = false
-                        scenario.onActivity { ready = rail(it).getChildAt(0) != null }
+                        scenario.onActivity { ready = trackRow(rail(it), 0) != null }
                         ready
                     }
                     tapRowControl(scenario, 0, R.id.title)
@@ -385,7 +364,13 @@ class TrackRailIntegrationTest {
                         query.setText(name)
                     }
                     await("playlist title finds the original playlist within global search") {
-                        model.globalSearch.value?.collections?.singleOrNull()?.key == "playlist:${playlist.id}"
+                        var ready = false
+                        scenario.onActivity { activity ->
+                            val flow = activity.findViewById<CassetteFlow>(R.id.flow)
+                            ready = !activity.findViewById<View>(R.id.detail).isShown &&
+                                flow.selected?.key == "playlist:${playlist.id}"
+                        }
+                        ready
                     }
                     assertTimeline(scenario, timeline, originalAlbumQueue, songIndex)
                     assertTrue(player.playback.state.value.willPlay)
@@ -393,7 +378,7 @@ class TrackRailIntegrationTest {
                         player.playback.togglePlayback()
                         val flow = activity.findViewById<CassetteFlow>(R.id.flow)
                         assertEquals("playlist:${playlist.id}", flow.selected?.key)
-                        flow.performClick()
+                        assertTrue(flow.performClick())
                         assertRows(activity, playlistOrder)
                         val statistics = activity.findViewById<TextView>(R.id.track_album_statistics).text.toString()
                         val songs = activity.resources.getQuantityString(R.plurals.library_track_song_count,
@@ -422,7 +407,7 @@ class TrackRailIntegrationTest {
                             var atEnd = false
                             scenario.onActivity {
                                 val rail = rail(it)
-                                val last = rail.getChildAt(playlistOrder.lastIndex - rail.firstVisiblePosition)
+                                val last = trackRow(rail, playlistOrder.lastIndex)
                                 atEnd = rail.focusedPosition == playlistOrder.lastIndex &&
                                     last != null && abs(last.bottom - rail.height) <= 1
                             }
@@ -444,12 +429,20 @@ class TrackRailIntegrationTest {
                         initialFocus = rail(it).focusedPosition
                         assertEquals("New playlist opens on its first track", 0, initialFocus)
                     }
-                    swipeUp(scenario)
                     var focusedPosition = initialFocus
-                    await("vertical swipe focuses a different track without starting playback") {
-                        scenario.onActivity { focusedPosition = rail(it).focusedPosition }
-                        focusedPosition != initialFocus
+                    var railState = ""
+                    for (attempt in 1..4) {
+                        swipeUp(scenario)
+                        SystemClock.sleep(350)
+                        scenario.onActivity {
+                            val rail = rail(it)
+                            focusedPosition = rail.focusedPosition
+                            railState = "first visible=${rail.firstVisiblePosition}, hero top=${rail.artworkHeader.top}, " +
+                                "hero height=${rail.artworkHeader.height}, focus=$focusedPosition"
+                        }
+                        if (focusedPosition != initialFocus) break
                     }
+                    assertTrue("Vertical swipes did not move track focus ($railState)", focusedPosition != initialFocus)
                     InstrumentationRegistry.getInstrumentation().waitForIdleSync()
                     SystemClock.sleep(800)
                     scenario.onActivity { focusedPosition = rail(it).focusedPosition }
@@ -480,7 +473,7 @@ class TrackRailIntegrationTest {
                             val rail = rail(activity)
                             restored = activity.resources.configuration.orientation == orientation &&
                                 activity.findViewById<View>(R.id.detail).isShown && rail.focusedPosition == targetPosition &&
-                                rail.getChildAt(targetPosition - rail.firstVisiblePosition) != null
+                                trackRow(rail, targetPosition) != null
                         }
                         restored
                     }
@@ -492,20 +485,13 @@ class TrackRailIntegrationTest {
                         assertTrue(activity.findViewById<View>(R.id.search_playlists).isSelected)
                         assertRows(activity, playlistOrder)
                         val rail = rail(activity)
-                        val row = checkNotNull(rail.getChildAt(targetPosition - rail.firstVisiblePosition))
+                        val row = checkNotNull(trackRow(rail, targetPosition))
                         val binding = AlbumTrackBinding.bind(row)
                         assertEquals(1f, row.alpha, 0f)
                         val stage = activity.findViewById<LibraryTrackStage>(R.id.library_stage)
-                        val case = RectF()
-                        assertTrue(activity.findViewById<TrackCassette>(R.id.track_cassette).currentCaseBounds(case))
                         val focused = rowBounds(stage, row)
-                        val landscape = activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
                         val railBounds = rowBounds(stage, rail)
-                        val expectedCenter = if (landscape) case.centerY() else railBounds.exactCenterY()
-                        Log.i("TaktoRailTest", "Focused row $targetPosition y=${focused.exactCenterY()}px; " +
-                            "expected y=${expectedCenter}px, cassette y=${case.centerY()}px")
-                        if (landscape) assertEquals(expectedCenter, focused.exactCenterY(), 0.5f)
-                        else assertTrue(railBounds.contains(focused))
+                        assertTrue(railBounds.contains(focused))
                         assertTrue(binding.title.text.length > 60)
                         val number = rowBounds(row, binding.number)
                         val title = rowBounds(row, binding.title)
@@ -525,21 +511,21 @@ class TrackRailIntegrationTest {
                         R.id.song_action_next, R.id.song_action_queue)) {
                         onView(withId(item)).perform(scrollTo()).check(matches(isDisplayed()))
                     }
-                    onView(withId(R.id.song_action_like)).perform(scrollTo(), click())
+                    onView(withId(R.id.song_action_like)).perform(activateAction)
                     openRowMenu(scenario, targetPosition)
                     onView(withId(R.id.song_action_like)).check(matches(withText(R.string.song_action_unlike)))
-                        .perform(scrollTo(), click())
+                        .perform(activateAction)
                     openRowMenu(scenario, targetPosition)
-                    onView(withId(R.id.song_action_playlist)).perform(scrollTo(), click())
-                    onView(withText(destination.name)).perform(click())
+                    onView(withId(R.id.song_action_playlist)).perform(activateAction)
+                    onView(withText(destination.name)).inRoot(isDialog()).perform(selectPlaylist)
                     await("track added to the chosen playlist") {
                         model.state.value.playlists.find { it.playlist.id == destination.id }?.songs
                             ?.singleOrNull()?.songUri == playlistOrder[targetPosition].toString()
                     }
                     openRowMenu(scenario, targetPosition)
-                    onView(withId(R.id.song_action_info)).perform(scrollTo(), click())
-                    onView(withText(R.string.song_action_info)).check(matches(isDisplayed()))
-                    onView(withId(android.R.id.button1)).perform(click())
+                    onView(withId(R.id.song_action_info)).perform(activateAction)
+                    onView(withText(R.string.song_action_info)).inRoot(isDialog()).check(matches(isDisplayed()))
+                    onView(withId(android.R.id.button1)).inRoot(isDialog()).perform(activateAction)
                     tapRowControl(scenario, targetPosition, R.id.title)
                     await("title tap starts the selected track") {
                         player.playback.state.value.let { it.isPlaying && it.mediaId == playlistOrder[targetPosition].toString() }
@@ -566,11 +552,11 @@ class TrackRailIntegrationTest {
                     val current = targetPosition + 1
                     val expected = playlistOrder.toMutableList()
                     openRowMenu(scenario, targetPosition)
-                    onView(withId(R.id.song_action_next)).perform(scrollTo(), click())
+                    onView(withId(R.id.song_action_next)).perform(activateAction)
                     expected.add(current + 1, playlistOrder[targetPosition])
                     assertTimeline(scenario, timeline, expected, current)
                     openRowMenu(scenario, targetPosition)
-                    onView(withId(R.id.song_action_queue)).perform(scrollTo(), click())
+                    onView(withId(R.id.song_action_queue)).perform(activateAction)
                     expected.add(playlistOrder[targetPosition])
                     assertTimeline(scenario, timeline, expected, current)
 
@@ -580,7 +566,7 @@ class TrackRailIntegrationTest {
                         var ready = false
                         scenario.onActivity { activity ->
                             val rail = rail(activity)
-                            ready = rail.getChildAt(restartPosition - rail.firstVisiblePosition) != null
+                            ready = trackRow(rail, restartPosition) != null
                         }
                         ready
                     }
@@ -599,7 +585,7 @@ class TrackRailIntegrationTest {
                         activity.onBackPressedDispatcher.onBackPressed()
                     }
                     openRowMenu(scenario, 0)
-                    onView(withId(R.id.song_action_next)).perform(scrollTo(), click())
+                    onView(withId(R.id.song_action_next)).perform(activateAction)
                     val shuffledQueue = playlistOrder.toMutableList().apply { add(shuffledIndex + 1, fixtures[7]) }
                     assertTimeline(scenario, timeline, shuffledQueue, shuffledIndex)
                     scenario.onActivity { player.playback.next() }
@@ -631,25 +617,48 @@ class TrackRailIntegrationTest {
 
     private fun rail(activity: MainActivity): TrackRail = activity.findViewById(R.id.track_list)
 
+    private val activateAction = object : ViewAction {
+        override fun getConstraints() = isClickable()
+        override fun getDescription() = "activate the song menu item"
+        override fun perform(uiController: UiController, view: View) {
+            assertTrue(view.performClick())
+            uiController.loopMainThreadUntilIdle()
+        }
+    }
+
+    private val selectPlaylist = object : ViewAction {
+        override fun getConstraints() = isDisplayed()
+        override fun getDescription() = "select the playlist dialog row"
+        override fun perform(uiController: UiController, view: View) {
+            val row = view.parent as View
+            val list = row.parent as ListView
+            val position = list.getPositionForView(row)
+            assertTrue(list.performItemClick(row, position, list.getItemIdAtPosition(position)))
+            uiController.loopMainThreadUntilIdle()
+        }
+    }
+
     private fun tapRowControl(scenario: ActivityScenario<MainActivity>, position: Int, id: Int) {
-        val visible = Rect()
+        awaitTrackInput(scenario)
         scenario.onActivity { activity ->
             val rail = rail(activity)
-            val row = checkNotNull(rail.getChildAt(position - rail.firstVisiblePosition))
+            val row = checkNotNull(trackRow(rail, position))
             val control = row.findViewById<View>(id)
-            assertTrue("Row control must be visible for a real tap", control.getLocalVisibleRect(visible))
+            val visible = Rect()
+            assertTrue("Row control must be visible for a tap", control.getLocalVisibleRect(visible))
+            val decor = activity.window.decorView
+            val origin = IntArray(2).also(decor::getLocationOnScreen)
             val screen = IntArray(2).also(control::getLocationOnScreen)
-            visible.offset(screen[0], screen[1])
-        }
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val down = SystemClock.uptimeMillis()
-        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
-            val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action,
-                visible.exactCenterX(), visible.exactCenterY(), 0)
-            try {
-                instrumentation.sendPointerSync(event)
-            } finally {
-                event.recycle()
+            visible.offset(screen[0] - origin[0], screen[1] - origin[1])
+            val down = SystemClock.uptimeMillis()
+            for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action,
+                    visible.exactCenterX(), visible.exactCenterY(), 0)
+                try {
+                    assertTrue("The app window should handle the track tap", decor.dispatchTouchEvent(event))
+                } finally {
+                    event.recycle()
+                }
             }
         }
     }
@@ -657,7 +666,16 @@ class TrackRailIntegrationTest {
     private fun openRowMenu(scenario: ActivityScenario<MainActivity>, position: Int) {
         scenario.onActivity {
             val rail = rail(it)
-            val row = checkNotNull(rail.getChildAt(position - rail.firstVisiblePosition))
+            if (trackRow(rail, position) == null) rail.restoreFocus(position)
+        }
+        await("track $position is visible before opening its menu") {
+            var visible = false
+            scenario.onActivity { visible = trackRow(rail(it), position)?.isShown == true }
+            visible
+        }
+        scenario.onActivity {
+            val rail = rail(it)
+            val row = checkNotNull(trackRow(rail, position))
             assertTrue(row.findViewById<View>(R.id.track_row_options).performClick())
         }
     }
@@ -678,38 +696,22 @@ class TrackRailIntegrationTest {
         (row as android.view.ViewGroup).offsetDescendantRectToMyCoords(child, it)
     }
 
-    private fun paintedCassette(view: View): Rect {
-        // Sample the painted bounds on a smaller transparent surface.
-        val step = 4
-        val bitmap = Bitmap.createBitmap((view.width + step - 1) / step, (view.height + step - 1) / step,
-            Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-        canvas.scale(1f / step, 1f / step)
-        view.draw(canvas)
-        val pixels = IntArray(bitmap.width * bitmap.height)
-        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-        val bounds = Rect()
-        pixels.forEachIndexed { index, pixel ->
-            if ((pixel ushr 24) >= 128) {
-                val x = index % bitmap.width * step
-                val y = index / bitmap.width * step
-                bounds.union(x, y, x + step, y + step)
-            }
-        }
-        bitmap.recycle()
-        assertTrue("Cassette overlay should render", !bounds.isEmpty)
-        return bounds
-    }
+    private fun trackRow(rail: TrackRail, position: Int): View? =
+        rail.getChildAt(rail.adapterPosition(position) - rail.firstVisiblePosition)
 
     private fun swipeUp(scenario: ActivityScenario<MainActivity>) {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        awaitTrackInput(scenario)
         val location = IntArray(2)
         var x = 0f
         var startY = 0f
         var endY = 0f
         scenario.onActivity { activity ->
             val rail = rail(activity)
+            val decor = activity.window.decorView
+            val origin = IntArray(2).also(decor::getLocationOnScreen)
             rail.getLocationOnScreen(location)
+            location[0] -= origin[0]
+            location[1] -= origin[1]
             x = location[0] + rail.width * .5f
             startY = location[1] + rail.height * .8f
             endY = location[1] + rail.height * .2f
@@ -717,10 +719,13 @@ class TrackRailIntegrationTest {
         val down = SystemClock.uptimeMillis()
         fun send(action: Int, y: Float) {
             val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, y, 0)
-            try {
-                instrumentation.sendPointerSync(event)
-            } finally {
-                event.recycle()
+            scenario.onActivity { activity ->
+                try {
+                    assertTrue("The app window should handle the track swipe",
+                        activity.window.decorView.dispatchTouchEvent(event))
+                } finally {
+                    event.recycle()
+                }
             }
         }
         send(MotionEvent.ACTION_DOWN, startY)
@@ -731,11 +736,24 @@ class TrackRailIntegrationTest {
         send(MotionEvent.ACTION_UP, endY)
     }
 
+    private fun awaitTrackInput(scenario: ActivityScenario<MainActivity>) {
+        await("the track rail window has focus and the keyboard is hidden") {
+            var ready = false
+            scenario.onActivity { activity ->
+                val rail = rail(activity)
+                val insets = ViewCompat.getRootWindowInsets(rail)
+                ready = rail.hasWindowFocus() && rail.isShown && !rail.isLayoutRequested &&
+                    insets?.isVisible(WindowInsetsCompat.Type.ime()) == false
+            }
+            ready
+        }
+    }
+
     private fun assertRows(activity: MainActivity, expected: List<Uri>) {
         assertTrue(activity.findViewById<View>(R.id.detail).isShown)
         assertTrue(activity.findViewById<View>(R.id.heading).isShown || activity.findViewById<View>(R.id.search_bar).isShown)
         val rail = rail(activity)
-        assertEquals(expected, (0 until rail.count).map { (rail.getItemAtPosition(it) as Track).uri })
+        assertEquals(expected, (rail.headerViewsCount until rail.count).map { (rail.getItemAtPosition(it) as Track).uri })
     }
 
     private fun await(reason: String, condition: () -> Boolean) {

@@ -40,7 +40,11 @@ class LibraryMigrationTest {
                 legacy.version = 1
             }
             val migrated = Room.databaseBuilder(context, TaktoDatabase::class.java, name)
-                .addMigrations(TaktoDatabase.MIGRATION_1_2, TaktoDatabase.MIGRATION_2_3)
+                .addMigrations(
+                    TaktoDatabase.MIGRATION_1_2,
+                    TaktoDatabase.MIGRATION_2_3,
+                    TaktoDatabase.MIGRATION_3_4,
+                )
                 .build()
             try {
                 val track = checkNotNull(migrated.trackDao().getTrack(42))

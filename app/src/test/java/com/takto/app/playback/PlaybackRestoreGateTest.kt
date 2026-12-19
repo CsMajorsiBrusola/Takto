@@ -18,20 +18,31 @@ class PlaybackRestoreGateTest {
     @Test fun explicitSelectionTakesPrecedenceOverInFlightRestore() {
         val gate = PlaybackRestoreGate()
         assertTrue(gate.begin())
+        assertFalse(gate.begin())
 
         gate.abandon()
 
         assertFalse(gate.finish())
-        gate.retryLater()
+        assertFalse(gate.retryLater())
         assertFalse(gate.begin())
     }
 
     @Test fun failedLookupDoesNotPreventRetry() {
         val gate = PlaybackRestoreGate()
         assertTrue(gate.begin())
-        gate.retryLater()
+        assertFalse(gate.retryLater())
 
         assertTrue(gate.begin())
         assertTrue(gate.finish())
+    }
+
+    @Test fun requestsDuringLookupCoalesceIntoOneRetryAfterTemporaryFailure() {
+        val gate = PlaybackRestoreGate()
+        assertTrue(gate.begin())
+        repeat(3) { assertFalse(gate.begin()) }
+
+        assertTrue(gate.retryLater())
+        assertTrue(gate.begin())
+        assertFalse(gate.retryLater())
     }
 }

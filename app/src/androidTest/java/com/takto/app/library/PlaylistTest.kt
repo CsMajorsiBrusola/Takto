@@ -1,11 +1,16 @@
 package com.takto.app.library
 
+import android.accessibilityservice.AccessibilityService
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Matrix
 import android.graphics.RectF
 import android.net.Uri
+import android.os.Build
+import android.os.SystemClock
 import android.view.View
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.room.Room
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
@@ -22,6 +27,7 @@ import androidx.test.espresso.matcher.ViewMatchers.withContentDescription
 import androidx.test.espresso.matcher.ViewMatchers.withHint
 import androidx.test.espresso.matcher.ViewMatchers.withText
 import androidx.test.espresso.matcher.ViewMatchers.isClickable
+import androidx.test.platform.app.InstrumentationRegistry
 import com.takto.app.MainActivity
 import com.takto.app.R
 import com.takto.app.databinding.ScreenLibraryBinding
@@ -29,9 +35,13 @@ import com.takto.app.library.db.TaktoDatabase
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TestRule
 
 class PlaylistTest {
+    @get:Rule val flowLibraryView: TestRule = FlowLibraryViewRule()
+
     @Test fun playlistCreationSheetKeepsDraftWhenActivityIsRecreated() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
@@ -60,7 +70,7 @@ class PlaylistTest {
                 assertNull(ViewModelProvider(activity)[LibraryViewModel::class.java].playlistDraft)
                 openCreation(activity)
             }
-            onView(withHint("Playlist name")).inRoot(isDialog()).perform(pressBack())
+            onView(withHint("Playlist name")).inRoot(isDialog()).perform(backFromDialog)
             onView(withText("Discard changes?")).check(doesNotExist())
             scenario.onActivity { activity ->
                 assertNull(ViewModelProvider(activity)[LibraryViewModel::class.java].playlistDraft)
@@ -74,7 +84,7 @@ class PlaylistTest {
                 openCreation(activity)
                 checkNotNull(ViewModelProvider(activity)[LibraryViewModel::class.java].playlistDraft).name = "Keep this mix"
             }
-            onView(withHint("Playlist name")).inRoot(isDialog()).perform(pressBack())
+            onView(withHint("Playlist name")).inRoot(isDialog()).perform(backFromDialog)
             onView(withText("Discard changes?")).inRoot(isDialog()).check(matches(isDisplayed()))
             onView(withText("Keep editing")).inRoot(isDialog()).perform(activate)
             onView(withHint("Playlist name")).inRoot(isDialog()).check(matches(withText("Keep this mix")))
@@ -83,6 +93,40 @@ class PlaylistTest {
             scenario.onActivity { activity ->
                 assertNull(ViewModelProvider(activity)[LibraryViewModel::class.java].playlistDraft)
             }
+        }
+    }
+
+    private val backFromDialog = object : ViewAction {
+        private val back = pressBack()
+
+        override fun getConstraints() = back.constraints
+        override fun getDescription() = "press Back after the playlist dialog has focus and the keyboard is hidden"
+
+        override fun perform(uiController: UiController, view: View) {
+            val deadline = SystemClock.elapsedRealtime() + 4000
+            val ime = WindowInsetsCompat.Type.ime()
+            while (SystemClock.elapsedRealtime() < deadline) {
+                val insets = ViewCompat.getRootWindowInsets(view)
+                if (view.hasWindowFocus() && insets != null) {
+                    if (!insets.isVisible(ime)) {
+                        if (Build.VERSION.SDK_INT >= 36) {
+                            val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+                            assertTrue(automation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))
+                            val dismissalDeadline = SystemClock.elapsedRealtime() + 4000
+                            while (view.isAttachedToWindow && SystemClock.elapsedRealtime() < dismissalDeadline) {
+                                uiController.loopMainThreadForAtLeast(32)
+                            }
+                            assertFalse("System Back did not dismiss the original playlist dialog", view.isAttachedToWindow)
+                        } else {
+                            back.perform(uiController, view)
+                        }
+                        return
+                    }
+                    ViewCompat.getWindowInsetsController(view)?.hide(ime)
+                }
+                uiController.loopMainThreadForAtLeast(32)
+            }
+            fail("Playlist dialog did not gain focus with keyboard hidden before pressing Back")
         }
     }
 

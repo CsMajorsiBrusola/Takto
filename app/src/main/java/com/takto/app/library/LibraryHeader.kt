@@ -50,8 +50,9 @@ internal class LibraryHeader(context: Context, attrs: AttributeSet) : FrameLayou
             measureLandscape(innerWidth, freeHeight, width, heightMeasureSpec)
             return
         }
-        // Portrait already reserves the action width in LibraryHeadingTitle.
-        title.measure(MeasureSpec.makeMeasureSpec(innerWidth, MeasureSpec.EXACTLY), freeHeight)
+        title.measure(MeasureSpec.makeMeasureSpec(
+            (innerWidth - controls.measuredWidth).coerceAtLeast(0), MeasureSpec.EXACTLY
+        ), freeHeight)
         categories.measure(
             MeasureSpec.makeMeasureSpec((width - 2 * portraitMargin).coerceAtLeast(0), MeasureSpec.EXACTLY),
             MeasureSpec.makeMeasureSpec(categories.layoutParams.height, MeasureSpec.EXACTLY)

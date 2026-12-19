@@ -124,6 +124,12 @@
                 <ImageButton
                     android:id="@+id/find"
                     style="@style/LibraryHeaderIcon"
+                    android:src="@drawable/library_search"
+                    android:contentDescription="@string/collection_search" />
+
+                <ImageButton
+                    android:id="@+id/library_view_mode"
+                    style="@style/LibraryHeaderIcon"
                     android:src="@drawable/ic_library_mode_flow"
                     android:contentDescription="@string/library_view_mode_flow" />
             </LinearLayout>

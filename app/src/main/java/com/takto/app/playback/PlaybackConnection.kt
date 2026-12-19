@@ -82,6 +82,7 @@ internal class PlaybackConnection(private val context: Context) {
                     controller = connected
                     connected.addListener(playerListener)
                     publishState(connected)
+                    retrySessionRestore()
                 } catch (_: ExecutionException) {
                     connectionFailed()
                 } catch (_: CancellationException) {

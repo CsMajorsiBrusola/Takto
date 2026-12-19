@@ -109,7 +109,6 @@ class MainActivity : AppCompatActivity() {
                 syncSearchKeyboardMode()
             },
             saved = savedInstanceState,
-            onTrackSurfaceVisibilityChanged = ::showTrackArtworkBehindStatusBar,
         )
         onBackPressedDispatcher.addCallback(this, collection.back)
         onBackPressedDispatcher.addCallback(this, closePlayerOnBack)
@@ -159,12 +158,6 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
-    }
-
-    @Suppress("DEPRECATION")
-    private fun showTrackArtworkBehindStatusBar(show: Boolean) {
-        window.statusBarColor = if (show) android.graphics.Color.TRANSPARENT
-            else getColor(R.color.player_background)
     }
 
     override fun onStart() {

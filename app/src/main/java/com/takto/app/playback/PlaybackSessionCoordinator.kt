@@ -37,9 +37,12 @@ import java.io.FileNotFoundException
 internal class PlaybackRestoreGate {
     private enum class State { READY, READING, DONE }
     private var state = State.READY
+    private var retryRequested = false
 
     fun begin(): Boolean {
+        if (state == State.READING) retryRequested = true
         if (state != State.READY) return false
+        retryRequested = false
         state = State.READING
         return true
     }
@@ -50,8 +53,10 @@ internal class PlaybackRestoreGate {
         return true
     }
 
-    fun retryLater() {
-        if (state == State.READING) state = State.READY
+    fun retryLater(): Boolean {
+        if (state != State.READING) return false
+        state = State.READY
+        return retryRequested
     }
 
     fun abandon() {
@@ -120,7 +125,7 @@ internal class PlaybackSessionCoordinator(
             }
             if (result == Restore.Temporary) {
                 Log.d(TAG, "Saved session is temporarily unavailable")
-                gate.retryLater()
+                if (gate.retryLater()) restore()
                 return@launch
             }
             if (!gate.finish() || player.mediaItemCount != 0 || player.playWhenReady) return@launch
