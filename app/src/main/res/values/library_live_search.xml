@@ -1,0 +1,31 @@
+<resources>
+    <string name="library_search_hint">Search your library</string>
+    <string name="library_search_songs">Songs</string>
+    <string name="library_search_artists">Artists</string>
+    <string name="library_search_no_results">No matching results</string>
+    <string name="library_search_caption">%1$s · %2$s</string>
+    <plurals name="library_search_matching_songs">
+        <item quantity="one">%d matching song</item>
+        <item quantity="other">%d matching songs</item>
+    </plurals>
+
+    <style name="LibraryLiveSearchFilter">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:minWidth">48dp</item>
+        <item name="android:paddingStart">8dp</item>
+        <item name="android:paddingEnd">8dp</item>
+        <item name="android:gravity">center</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:textSize">14sp</item>
+        <item name="autoSizeTextType">uniform</item>
+        <item name="autoSizeMinTextSize">10sp</item>
+        <item name="autoSizeMaxTextSize">14sp</item>
+        <item name="autoSizeStepGranularity">1sp</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+        <item name="android:textColor">@color/library_live_search_filter</item>
+        <item name="android:background">@drawable/library_live_search_filter</item>
+    </style>
+</resources>

@@ -1,0 +1,46 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/search_pill"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:layout_gravity="center"
+    android:background="@drawable/library_live_search_pill"
+    android:gravity="center_vertical"
+    android:paddingStart="12dp"
+    android:paddingEnd="4dp">
+
+    <ImageView
+        android:layout_width="18dp"
+        android:layout_height="18dp"
+        android:importantForAccessibility="no"
+        android:src="@drawable/library_search"
+        app:tint="@color/player_champagne" />
+
+    <EditText
+        android:id="@+id/query"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:layout_marginStart="8dp"
+        android:background="@null"
+        android:padding="0dp"
+        android:hint="@string/library_search_hint"
+        android:singleLine="true"
+        android:inputType="text"
+        android:imeOptions="actionDone|flagNoExtractUi|flagNoFullscreen"
+        android:importantForAutofill="no"
+        android:saveEnabled="false"
+        android:textSize="14sp"
+        android:textColor="@color/takto_portrait_primary"
+        android:textColorHint="@color/player_champagne" />
+
+    <ImageButton
+        android:id="@+id/clear"
+        android:layout_width="48dp"
+        android:layout_height="match_parent"
+        android:background="?attr/selectableItemBackgroundBorderless"
+        android:src="@drawable/ic_playlist_close"
+        android:contentDescription="@string/collection_clear"
+        android:visibility="gone"
+        app:tint="@color/player_champagne" />
+</LinearLayout>

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="takto_cassette_side">A</string>
+    <string name="takto_cassette_fidelity">HIGH FIDELITY</string>
+    <string name="takto_cassette_sound">SOUND</string>
+    <string name="takto_cassette_lyrics">LYRICS</string>
+    <string name="takto_cassette_sound_unavailable">Sound settings are coming later.</string>
+    <string name="takto_cassette_lyrics_unavailable">Lyrics are coming later.</string>
+</resources>

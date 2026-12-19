@@ -1,0 +1,7 @@
+<resources>
+    <item name="global_query" type="id" />
+    <item name="global_clear" type="id" />
+    <item name="global_search" type="id" />
+    <item name="global_collections" type="id" />
+    <item name="global_songs" type="id" />
+</resources>

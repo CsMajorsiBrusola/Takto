@@ -1,0 +1,525 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="@color/takto_portrait_surface">
+
+    <TextView
+        android:id="@+id/placeholder"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:gravity="center"
+        android:textSize="23sp"
+        android:textStyle="bold"
+        android:textColor="@color/takto_portrait_primary"
+        android:visibility="gone" />
+
+    <com.takto.app.library.LibraryTrackStage
+        android:id="@+id/library_stage"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+    <FrameLayout
+        android:id="@+id/browse"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:orientation="vertical">
+
+        <com.takto.app.library.LibraryHeader
+            android:id="@+id/heading"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp">
+            <LinearLayout android:id="@+id/heading_group" android:layout_width="match_parent" android:layout_height="wrap_content"
+                style="@style/LibraryHeadingGroup">
+                <LinearLayout android:id="@+id/heading_context" android:layout_width="match_parent"
+                    android:layout_height="wrap_content" android:gravity="center_vertical">
+                <ImageButton android:id="@+id/singer_back" style="@style/LibraryHeaderIcon"
+                    android:visibility="gone" android:src="@drawable/ic_library_track_back"
+                    android:contentDescription="@string/singer_back" />
+                <TextView
+                    android:id="@+id/heading_title"
+                    style="@style/LibraryHeadingTitle"
+                    android:layout_height="wrap_content"
+                    android:text="@string/collection"
+                    android:textColor="@color/takto_portrait_primary"
+                    android:textSize="@dimen/library_heading_size"
+                    android:textStyle="bold" />
+
+                </LinearLayout>
+                <com.takto.app.library.CategoryControls
+                    android:id="@+id/category_controls"
+                    android:layout_width="wrap_content"
+                    android:layout_height="48dp"
+                    android:layout_gravity="center_horizontal"
+                    android:layoutDirection="ltr">
+
+                    <HorizontalScrollView
+                        android:id="@+id/category_window"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:padding="0dp"
+                        android:background="@drawable/library_category_pill"
+                        android:overScrollMode="never"
+                        android:scrollbars="none">
+
+                        <!-- The scroll view measures its child with an unconstrained width.
+                             This frame enforces the measured segment width inside it. -->
+                        <FrameLayout android:layout_width="wrap_content" android:layout_height="match_parent">
+                            <com.takto.app.ui.NavigationPill
+                                android:id="@+id/category_pill"
+                                android:layout_width="wrap_content"
+                                android:layout_height="match_parent"
+                                android:paddingLeft="6dp"
+                                android:paddingRight="6dp"
+                                android:paddingTop="0dp"
+                                android:paddingBottom="0dp">
+
+                                <TextView android:id="@+id/category_all" style="@style/LibraryCategoryLabel"
+                                    android:text="@string/library_category_all" />
+                                <TextView android:id="@+id/category_albums" style="@style/LibraryCategoryLabel"
+                                    android:text="@string/library_category_albums" />
+                                <TextView android:id="@+id/category_playlists" style="@style/LibraryCategoryLabel"
+                                    android:text="@string/library_category_playlists" />
+                                <TextView android:id="@+id/category_singer" style="@style/LibraryCategoryLabel"
+                                    android:text="@string/library_category_singer" />
+                            </com.takto.app.ui.NavigationPill>
+                        </FrameLayout>
+                    </HorizontalScrollView>
+
+                    <com.takto.app.library.AlphabeticalToggle
+                        android:id="@+id/sort_toggle"
+                        android:layout_width="48dp"
+                        android:layout_height="match_parent"
+                        android:layout_marginStart="8dp"
+                        android:padding="0dp"
+                        android:background="@drawable/library_category_pill"
+                        android:scaleType="center"
+                        android:contentDescription="@string/category_ascending" />
+                </com.takto.app.library.CategoryControls>
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/heading_controls"
+                android:layout_width="wrap_content"
+                android:layout_gravity="top|end"
+                android:layout_height="wrap_content"
+                android:background="@drawable/outlined_pill"
+                android:gravity="center">
+
+                <ImageButton
+                    android:id="@+id/filter"
+                    style="@style/LibraryHeaderIcon"
+                    android:src="@drawable/ic_library_refresh"
+                    android:contentDescription="@string/refresh_library" />
+
+                <ImageButton
+                    android:id="@+id/find"
+                    style="@style/LibraryHeaderIcon"
+                    android:src="@drawable/library_search"
+                    android:contentDescription="@string/collection_search" />
+            </LinearLayout>
+        </com.takto.app.library.LibraryHeader>
+
+        <LinearLayout
+            android:id="@+id/message"
+            android:orientation="vertical"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:padding="20dp">
+
+            <TextView
+                android:id="@+id/status"
+                style="@style/CollectionText"
+                android:gravity="center"
+                android:maxLines="3" />
+
+            <Button
+                android:id="@+id/library_action"
+                style="@style/CollectionButton" />
+        </LinearLayout>
+
+        <com.takto.app.library.LibraryCoverGroup
+            android:id="@+id/cover_group"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:orientation="vertical">
+            <com.takto.app.library.CassetteFlow
+                android:id="@+id/flow"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:focusable="true"
+                android:clickable="true" />
+            <LinearLayout
+                android:id="@+id/info"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="12dp" android:layout_marginEnd="12dp"
+                android:gravity="center">
+                <LinearLayout
+                    android:id="@+id/open_album"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:gravity="center_vertical"
+                    android:minHeight="48dp">
+                    <com.takto.app.ui.MetadataTextView
+                        android:id="@+id/title"
+                        style="@style/LibraryAlbumTitle"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center"
+                        android:textStyle="bold" />
+                    <com.takto.app.ui.MetadataTextView
+                        android:id="@+id/artist"
+                        style="@style/LibraryAlbumArtist"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center" />
+                </LinearLayout>
+            </LinearLayout>
+        </com.takto.app.library.LibraryCoverGroup>
+
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/search_bar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:gravity="center_horizontal"
+            android:visibility="gone">
+
+            <com.takto.app.library.LiveSearchHeader
+                android:layoutDirection="ltr"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp">
+
+                <include android:id="@+id/search_pill" layout="@layout/search_input" />
+
+                <TextView
+                    android:id="@+id/cancel"
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:layout_gravity="end|center_vertical"
+                    android:minWidth="56dp"
+                    android:paddingStart="8dp"
+                    android:paddingEnd="8dp"
+                    android:background="@drawable/library_live_search_pill"
+                    android:gravity="center"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:text="@android:string/cancel"
+                    android:textSize="14sp"
+                    android:textColor="@color/takto_portrait_primary" />
+            </com.takto.app.library.LiveSearchHeader>
+
+            <com.takto.app.library.LiveSearchFilters
+                android:id="@+id/search_filters"
+                android:layout_width="wrap_content"
+                android:layout_height="48dp"
+                android:gravity="center"
+                android:paddingStart="4dp"
+                android:paddingEnd="4dp">
+
+                <androidx.appcompat.widget.AppCompatTextView android:id="@+id/search_all"
+                    style="@style/LibraryLiveSearchFilter"
+                    android:text="@string/library_category_all" />
+                <androidx.appcompat.widget.AppCompatTextView android:id="@+id/search_songs"
+                    style="@style/LibraryLiveSearchFilter"
+                    android:text="@string/library_search_songs" />
+                <androidx.appcompat.widget.AppCompatTextView android:id="@+id/search_albums"
+                    style="@style/LibraryLiveSearchFilter"
+                    android:text="@string/library_category_albums" />
+                <androidx.appcompat.widget.AppCompatTextView android:id="@+id/search_artists"
+                    style="@style/LibraryLiveSearchFilter"
+                    android:text="@string/library_search_artists" />
+                <androidx.appcompat.widget.AppCompatTextView android:id="@+id/search_playlists"
+                    style="@style/LibraryLiveSearchFilter"
+                    android:text="@string/library_category_playlists" />
+            </com.takto.app.library.LiveSearchFilters>
+        </LinearLayout>
+    </FrameLayout>
+
+    <FrameLayout
+        android:id="@+id/detail"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clickable="true"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:orientation="vertical"
+            android:paddingStart="@dimen/footer_pill_gap"
+            android:paddingEnd="@dimen/footer_pill_gap">
+
+            <com.takto.app.library.TrackPickerHeader
+                android:id="@+id/track_header"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp">
+
+                <LinearLayout
+                    android:id="@+id/track_caption"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center"
+                    android:layout_marginStart="56dp"
+                    android:layout_marginEnd="56dp"
+                    android:orientation="vertical">
+                    <com.takto.app.ui.MetadataTextView
+                        android:id="@+id/track_album_title"
+                        style="@style/CollectionText"
+                        android:includeFontPadding="false"
+                        android:maxLines="2"
+                        android:gravity="center"
+                        android:textSize="18sp"
+                        android:textStyle="bold" />
+                    <com.takto.app.ui.MetadataTextView
+                        android:id="@+id/track_album_artist"
+                        style="@style/CollectionText"
+                        android:gravity="center"
+                        android:includeFontPadding="false"
+                        android:textSize="14sp"
+                        android:textColor="@color/takto_portrait_secondary" />
+                    <TextView
+                        android:id="@+id/track_album_statistics"
+                        style="@style/CollectionText"
+                        android:gravity="center"
+                        android:includeFontPadding="false"
+                        android:textColor="@color/takto_portrait_secondary"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <ImageButton
+                    android:id="@+id/track_back"
+                    style="@style/LibraryTrackHeaderButton"
+                    android:layout_gravity="start|center_vertical"
+                    android:src="@drawable/ic_library_track_back"
+                    android:contentDescription="@string/library_close_tracks" />
+
+                <Button
+                    android:id="@+id/track_show_all"
+                    style="@style/CollectionButton"
+                    android:layout_height="48dp"
+                    android:layout_gravity="end|center_vertical"
+                    android:maxWidth="120dp"
+                    android:maxLines="2"
+                    android:textSize="13sp"
+                    android:text="@string/library_track_show_all"
+                    android:visibility="gone" />
+            </com.takto.app.library.TrackPickerHeader>
+
+            <com.takto.app.library.TrackSelectionLayout
+                android:id="@+id/track_selection"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1">
+
+                <View
+                    android:id="@+id/track_anchor"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:focusable="true"
+                    android:contentDescription="@string/library_close_tracks" />
+
+                <com.takto.app.library.TrackRail
+                    android:id="@+id/track_list"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:divider="@null"
+                    android:dividerHeight="0dp"
+                    android:scrollbars="none"
+                    android:saveEnabled="false" />
+
+                <LinearLayout
+                    android:id="@+id/track_below_cassette"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                    <LinearLayout
+                        android:id="@+id/track_primary_actions"
+                        android:layout_width="match_parent"
+                        android:layout_height="48dp"
+                        android:layout_marginTop="4dp"
+                        android:gravity="center"
+                        android:orientation="horizontal">
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/track_play"
+                            style="@style/LibraryTrackActionButton"
+                            android:text="@string/play"
+                            android:textColor="@color/takto_portrait_surface"
+                            app:backgroundTint="@color/takto_portrait_primary"
+                            app:icon="@drawable/ic_player_play"
+                            app:iconTint="@color/takto_portrait_surface" />
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/track_shuffle"
+                            style="@style/LibraryTrackActionButton"
+                            android:text="@string/library_track_shuffle"
+                            app:backgroundTint="#22E5DFD0"
+                            app:icon="@drawable/ic_player_shuffle"
+                            app:iconTint="@color/takto_portrait_primary"
+                            app:strokeColor="#66E5DFD0"
+                            app:strokeWidth="1dp" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/track_empty"
+                    style="@style/CollectionText"
+                    android:gravity="center"
+                    android:text="@string/library_track_search_empty"
+                    android:textColor="@color/takto_portrait_secondary"
+                    android:visibility="gone" />
+
+                <ImageButton
+                    android:id="@+id/track_actions"
+                    style="@style/LibraryTrackHeaderButton"
+                    android:src="@drawable/ic_playlist_options"
+                    android:contentDescription="@string/library_track_actions"
+                    android:visibility="gone" />
+            </com.takto.app.library.TrackSelectionLayout>
+        </LinearLayout>
+    </FrameLayout>
+
+    <com.takto.app.library.TrackCassette
+        android:id="@+id/track_cassette"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no"
+        android:visibility="gone" />
+    </com.takto.app.library.LibraryTrackStage>
+
+    <include
+        android:id="@+id/appearance_settings"
+        layout="@layout/library_appearance"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:visibility="gone" />
+
+    <com.takto.app.ui.PillFooter
+        android:id="@+id/footer"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layoutDirection="ltr"
+        android:paddingLeft="@dimen/footer_pill_gap"
+        android:paddingRight="@dimen/footer_pill_gap"
+        android:paddingTop="6dp"
+        android:paddingBottom="6dp">
+
+        <LinearLayout
+            android:id="@+id/mini"
+            android:layout_width="match_parent"
+            android:layout_height="@dimen/footer_pill_height"
+            android:background="@drawable/outlined_pill"
+            android:gravity="center_vertical"
+            android:paddingStart="12dp"
+            android:paddingEnd="4dp"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:id="@+id/open_player"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:layout_height="match_parent"
+                android:focusable="true"
+                android:gravity="center_vertical">
+
+                <com.takto.app.library.ArtworkImage
+                    android:id="@+id/mini_cover"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:background="@drawable/mini_cover_background"
+                    android:scaleType="centerCrop"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_player_cassette" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:layout_marginStart="10dp">
+
+                    <com.takto.app.ui.MetadataTextView
+                        android:id="@+id/mini_title"
+                        style="@style/CollectionText"
+                        android:textSize="14sp"
+                        android:textStyle="bold"
+                        android:includeFontPadding="false" />
+
+                    <com.takto.app.ui.MetadataTextView
+                        android:id="@+id/mini_artist"
+                        style="@style/CollectionText"
+                        android:layout_marginTop="2dp"
+                        android:includeFontPadding="false"
+                        android:textSize="12sp"
+                        android:textColor="@color/takto_portrait_secondary" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <ImageButton
+                android:id="@+id/toggle"
+                style="@style/takto_portrait_icon"
+                android:background="@null"
+                android:src="@drawable/takto_portrait_play_icon"
+                android:contentDescription="@string/play" />
+            <ImageButton
+                android:id="@+id/mini_next"
+                style="@style/takto_portrait_icon"
+                android:background="@null"
+                android:src="@drawable/ic_mini_fast_forward"
+                android:contentDescription="@string/next_track" />
+        </LinearLayout>
+
+        <com.takto.app.ui.NavigationPill
+            android:id="@+id/navigation"
+            android:layout_width="match_parent"
+            android:layout_height="@dimen/footer_pill_height"
+            android:padding="4dp"
+            android:background="@drawable/outlined_pill">
+
+            <androidx.appcompat.widget.AppCompatTextView
+                android:id="@+id/nav_home"
+                style="@style/NavigationSegment"
+                app:drawableTopCompat="@drawable/ic_nav_home"
+                android:text="@string/nav_home" />
+
+            <androidx.appcompat.widget.AppCompatTextView
+                android:id="@+id/nav_library"
+                style="@style/NavigationSegment"
+                app:drawableTopCompat="@drawable/ic_nav_library"
+                android:text="@string/collection" />
+
+            <androidx.appcompat.widget.AppCompatTextView
+                android:id="@+id/nav_search"
+                style="@style/NavigationSegment"
+                app:drawableTopCompat="@drawable/ic_nav_search"
+                android:text="@string/nav_search" />
+
+            <androidx.appcompat.widget.AppCompatTextView
+                android:id="@+id/nav_settings"
+                style="@style/NavigationSegment"
+                app:drawableTopCompat="@drawable/ic_nav_settings"
+                android:text="@string/nav_settings" />
+        </com.takto.app.ui.NavigationPill>
+    </com.takto.app.ui.PillFooter>
+</LinearLayout>

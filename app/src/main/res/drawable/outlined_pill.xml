@@ -1,0 +1,5 @@
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="@color/takto_portrait_surface" />
+    <stroke android:width="@dimen/footer_pill_border" android:color="@color/player_graphite" />
+    <corners android:radius="@dimen/footer_pill_radius" />
+</shape>

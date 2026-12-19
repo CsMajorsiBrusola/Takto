@@ -1,0 +1,11 @@
+<resources>
+    <dimen name="footer_portrait_margin">16dp</dimen>
+    <dimen name="footer_pill_width">268dp</dimen>
+    <dimen name="footer_pill_height">56dp</dimen>
+    <dimen name="footer_pill_radius">28dp</dimen>
+    <dimen name="footer_pill_border">1dp</dimen>
+    <dimen name="footer_pill_gap">8dp</dimen>
+    <dimen name="footer_track_pill_gap">14dp</dimen>
+    <dimen name="footer_navigation_min_width">152dp</dimen>
+    <dimen name="footer_caption_width">128dp</dimen>
+</resources>

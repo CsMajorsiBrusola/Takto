@@ -1,0 +1,35 @@
+<resources>
+    <string name="library_category_all">All</string>
+    <string name="library_category_albums">Albums</string>
+    <string name="library_category_playlists">Playlists</string>
+    <string name="library_category_singer">Singer</string>
+    <string name="singer_back">Back to singers</string>
+    <string name="category_ascending">Sorted A to Z. Switch to Z to A</string>
+    <string name="category_descending">Sorted Z to A. Switch to A to Z</string>
+    <plurals name="singer_album_count">
+        <item quantity="one">%d Album</item>
+        <item quantity="other">%d Albums</item>
+    </plurals>
+    <string name="playlist_options">Playlist options</string>
+    <style name="LibraryCategoryLabel">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:gravity">center</item>
+        <item name="android:textColor">@color/navigation_label</item>
+        <item name="android:textSize">12sp</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:focusable">true</item>
+    </style>
+    <style name="LibraryHeadingGroup">
+        <item name="android:orientation">vertical</item>
+    </style>
+    <style name="LibraryHeadingTitle">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_marginEnd">96dp</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:ellipsize">end</item>
+    </style>
+</resources>

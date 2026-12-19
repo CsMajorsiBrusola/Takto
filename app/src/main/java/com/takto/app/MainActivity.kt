@@ -51,7 +51,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var player: PlayerPresenter
     private lateinit var collection: CollectionPresenter
     private var overlaySearchKeyboard = false
-    private var landscapeBrowseSearch = false
+    private var browseSearchVisible = false
     private var defaultSoftInputMode = 0
     private val showingPlayer = MutableStateFlow(false)
     private val closePlayerOnBack = object : OnBackPressedCallback(false) {
@@ -102,8 +102,7 @@ class MainActivity : AppCompatActivity() {
             showPlayer = { showPlayer(true) },
             pickPhoto = { playlistPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
             onBrowseSearchVisibilityChanged = { visible ->
-                landscapeBrowseSearch = visible &&
-                    resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+                browseSearchVisible = visible
                 syncSearchKeyboardMode()
             },
             saved = savedInstanceState,
@@ -119,10 +118,7 @@ class MainActivity : AppCompatActivity() {
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
             val bottom = if (overlaySearchKeyboard) libraryBars.bottom else maxOf(libraryBars.bottom, ime.bottom)
             binding.libraryScreen.root.setPadding(libraryBars.left, libraryBars.top, libraryBars.right, bottom)
-            collection.onImeInsets(
-                !overlaySearchKeyboard && insets.isVisible(WindowInsetsCompat.Type.ime()),
-                binding.root.height - libraryBars.top - bottom,
-            )
+            collection.onImeInsets((ime.bottom - bottom).coerceAtLeast(0))
             playerRoot.setPadding(bars.left, bars.top, bars.right, bars.bottom)
             (player as? PortraitPlayer)?.onInsetsChanged()
             insets
@@ -205,7 +201,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun syncSearchKeyboardMode() {
-        val overlay = landscapeBrowseSearch && !showingPlayer.value
+        val overlay = browseSearchVisible && !showingPlayer.value
         if (overlaySearchKeyboard == overlay) return
         overlaySearchKeyboard = overlay
         window.setSoftInputMode(if (overlay) {

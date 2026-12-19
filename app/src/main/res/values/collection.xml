@@ -1,0 +1,48 @@
+<resources>
+    <style name="CollectionDialog" parent="ThemeOverlay.AppCompat.Dialog.Alert">
+        <item name="android:windowBackground">@color/player_graphite</item>
+        <item name="android:textColorPrimary">@color/takto_portrait_primary</item>
+        <item name="colorAccent">@color/player_champagne</item>
+    </style>
+    <string name="collection_cross" translatable="false">×</string>
+    <string name="collection">Library</string>
+    <string name="unknown_album">Unknown album</string>
+    <string name="various_artists">Various artists</string>
+    <string name="collection_filters">Filter and sort</string>
+    <string name="library_refresh_complete">Library refreshed</string>
+    <string name="library_refresh_failed">Couldn’t refresh library</string>
+    <string name="collection_search">Albums, artists, songs</string>
+    <string name="collection_shuffle">Shuffle</string>
+    <string name="collection_disc">Disc %1$d</string>
+    <string name="collection_clear">Clear search</string>
+    <string name="collection_reset">Reset filters</string>
+    <plurals name="collection_count">
+        <item quantity="one">%d track</item>
+        <item quantity="other">%d tracks</item>
+    </plurals>
+    <style name="CollectionText">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:textColor">@color/takto_portrait_primary</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:textSize">16sp</item>
+    </style>
+    <dimen name="library_heading_size">28sp</dimen>
+    <style name="LibraryHeaderIcon" parent="takto_portrait_icon" />
+    <style name="LibraryAlbumTitle" parent="CollectionText">
+        <item name="android:textSize">22sp</item>
+        <item name="android:minLines">2</item>
+        <item name="android:maxLines">2</item>
+    </style>
+    <style name="LibraryAlbumArtist" parent="CollectionText">
+        <item name="android:textColor">@color/takto_portrait_secondary</item>
+    </style>
+    <style name="CollectionButton" parent="Widget.AppCompat.Button.Borderless">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textColor">@color/player_champagne</item>
+    </style>
+</resources>

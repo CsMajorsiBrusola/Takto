@@ -1,0 +1,11 @@
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_selected="true">
+        <inset android:insetTop="8dp" android:insetBottom="8dp" android:insetLeft="1dp" android:insetRight="1dp">
+            <shape>
+                <solid android:color="@color/takto_portrait_primary" />
+                <corners android:radius="16dp" />
+            </shape>
+        </inset>
+    </item>
+    <item android:drawable="@android:color/transparent" />
+</selector>

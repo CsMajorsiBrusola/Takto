@@ -107,6 +107,42 @@ internal class LibraryViewModel(application: Application) : AndroidViewModel(app
     private var albumIndex: AlbumIndex? = null
     private var browseIndex: LibraryBrowseIndex? = null
 
+    // Cover Flow ordering is independent of track sorting, search and the playback queue.
+    private val descending = MutableStateFlow(browsePreferences.getBoolean("collectionDescending", false))
+    val collectionDescending get() = descending.value
+    private val mutableCatalog = MutableStateFlow<LibraryCatalog?>(null)
+    val catalog = mutableCatalog.asStateFlow()
+
+    fun sortCollections(reverse: Boolean) {
+        if (descending.value == reverse) return
+        browsePreferences.edit { putBoolean("collectionDescending", reverse) }
+        descending.value = reverse
+    }
+
+    init {
+        val resources = application.resources
+        viewModelScope.launch {
+            combine(state, descending, ::Pair)
+                .distinctUntilChanged { (previous, direction), (next, reverse) ->
+                    direction == reverse && previous.sameCatalogSource(next)
+                }
+                .collectLatest { (snapshot, reverse) ->
+                    if (snapshot.browse.isUpdating) return@collectLatest
+                    val cached = catalog.value?.takeIf { it.snapshot.albums === snapshot.albums }
+                    mutableCatalog.value = withContext(Dispatchers.Default) {
+                        val groups = cached?.groups ?: groupSingers(snapshot.albums,
+                            resources.getString(R.string.unknown_artist)) { albums, songs ->
+                            resources.getString(R.string.library_track_statistics,
+                                resources.getQuantityString(R.plurals.singer_album_count, albums, albums),
+                                resources.getQuantityString(R.plurals.library_track_song_count, songs, songs))
+                        }
+                        LibraryCatalog(snapshot, reverse, groups,
+                            playlistCassettes(snapshot, playlists, likedPlaylistTitle))
+                    }
+                }
+        }
+    }
+
     private val mutableSearchOptions = MutableStateFlow<LibrarySearchOptions?>(null)
     private val mutableGlobalSearch = MutableStateFlow<LibrarySearchResult?>(null)
     val globalSearch = mutableGlobalSearch.asStateFlow()

@@ -1,0 +1,14 @@
+<resources>
+    <string name="library_appearance_title">Library appearance</string>
+    <string name="library_appearance_style">Background style</string>
+    <string name="library_appearance_carbon">Carbon</string>
+    <string name="library_appearance_dominant">Dominant Color</string>
+    <string name="library_appearance_gradient">Gradient</string>
+    <string name="library_appearance_glow">Ambient Glow</string>
+    <string name="library_appearance_intensity">Background intensity</string>
+    <string name="library_appearance_intensity_value">%1$d%%</string>
+    <string name="library_appearance_reset">Restore defaults</string>
+    <string name="library_appearance_preview">Live preview</string>
+    <string name="library_appearance_preview_portrait">Portrait</string>
+    <string name="library_appearance_preview_landscape">Landscape</string>
+</resources>

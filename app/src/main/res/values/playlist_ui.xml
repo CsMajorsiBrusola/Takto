@@ -1,0 +1,26 @@
+<resources>
+    <string name="playlist_liked">Liked</string>
+    <string name="playlist_liked_empty">No liked songs yet</string>
+    <color name="playlist_surface">#202020</color>
+    <color name="playlist_destructive">#E6AAA0</color>
+    <dimen name="playlist_space_small">8dp</dimen>
+    <dimen name="playlist_space_medium">12dp</dimen>
+    <dimen name="playlist_space_large">16dp</dimen>
+    <dimen name="playlist_space_section">24dp</dimen>
+    <style name="PlaylistHeading" parent="TextAppearance.AppCompat.Title">
+        <item name="android:textColor">@color/takto_portrait_primary</item>
+        <item name="android:textSize">22sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+    </style>
+    <style name="PlaylistSheetDialog" parent="ThemeOverlay.MaterialComponents.BottomSheetDialog">
+        <item name="bottomSheetStyle">@style/PlaylistTransparentSheetContainer</item>
+        <item name="enableEdgeToEdge">false</item>
+        <item name="android:navigationBarColor">@color/playlist_surface</item>
+    </style>
+    <style name="PlaylistTransparentSheetContainer" parent="Widget.MaterialComponents.BottomSheet.Modal">
+        <item name="android:background">@android:color/transparent</item>
+        <item name="backgroundTint">@android:color/transparent</item>
+        <item name="shapeAppearance">@null</item>
+        <item name="android:elevation">0dp</item>
+    </style>
+</resources>

@@ -1,0 +1,19 @@
+<resources>
+    <dimen name="library_heading_size">23sp</dimen>
+    <style name="LibraryHeaderIcon" parent="takto_portrait_icon" />
+    <style name="LibraryAlbumTitle" parent="CollectionText">
+        <item name="android:textSize">18sp</item>
+        <item name="android:includeFontPadding">false</item>
+    </style>
+    <style name="LibraryAlbumArtist" parent="CollectionText">
+        <item name="android:textSize">14sp</item>
+        <item name="android:textColor">@color/player_champagne</item>
+        <item name="android:layout_marginTop">3dp</item>
+        <item name="android:includeFontPadding">false</item>
+    </style>
+    <style name="LibraryHeadingTitle">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:ellipsize">end</item>
+    </style>
+</resources>

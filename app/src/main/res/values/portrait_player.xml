@@ -1,0 +1,43 @@
+<resources>
+    <color name="takto_portrait_surface">#111111</color>
+    <color name="takto_portrait_primary">#E5DFD0</color>
+    <color name="takto_portrait_secondary">#BFE5DFD0</color>
+    <color name="takto_portrait_inactive">@color/player_graphite</color>
+    <color name="takto_portrait_track">@color/player_graphite</color>
+    <color name="takto_portrait_fallback">@color/player_graphite</color>
+    <color name="takto_portrait_ripple">#26E5DFD0</color>
+
+    <string name="takto_portrait_no_track">No track selected</string>
+    <string name="takto_portrait_now_playing_from">Now playing from</string>
+    <string name="takto_portrait_songs">Songs</string>
+    <string name="takto_portrait_empty_artist">—</string>
+    <string name="takto_portrait_options">Player options</string>
+    <string name="takto_portrait_cassette">Cassette Mode</string>
+    <string name="takto_portrait_cassette_unavailable">Cassette Mode is unavailable</string>
+    <string name="takto_portrait_add_favorite">Add to favorites</string>
+    <string name="takto_portrait_sound_settings">Sound settings</string>
+    <string name="takto_portrait_source_specs">Source file</string>
+    <string name="takto_portrait_device_output">Device audio output is unavailable</string>
+    <string name="takto_portrait_format_detail">Format · %1$s</string>
+    <string name="takto_portrait_bitrate">Bitrate · %1$s kbps</string>
+    <string name="takto_portrait_channels">Channels · %1$d</string>
+    <string name="takto_portrait_favorite_unavailable">Favorite unavailable</string>
+    <string name="takto_portrait_sound_unavailable">Sound settings unavailable</string>
+    <string name="takto_portrait_lyrics_unavailable">Lyrics unavailable</string>
+    <string name="takto_portrait_queue_unavailable">Queue unavailable</string>
+
+    <style name="takto_portrait_icon">
+        <item name="android:layout_width">48dp</item>
+        <item name="android:layout_height">48dp</item>
+        <item name="android:background">?attr/selectableItemBackgroundBorderless</item>
+        <item name="android:padding">13dp</item>
+        <item name="android:scaleType">fitCenter</item>
+        <item name="android:tint">@color/takto_portrait_primary</item>
+    </style>
+
+    <style name="takto_portrait_caption">
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:textColor">@color/takto_portrait_secondary</item>
+        <item name="android:textSize">11sp</item>
+    </style>
+</resources>

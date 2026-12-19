@@ -1,0 +1,18 @@
+<resources>
+    <string name="library_close_tracks">Return cassette to Cover Flow</string>
+    <string name="library_track_actions">Cassette actions</string>
+    <string name="library_track_album">Album</string>
+    <string name="library_track_playlist">Playlist</string>
+    <string name="library_track_statistics">%1$s · %2$s</string>
+    <string name="library_track_statistics_with_duration">%1$s · %2$s · %3$s</string>
+    <string name="library_track_duration_hours_minutes">%1$dh %2$dm</string>
+    <string name="library_track_duration_minutes">%1$dm</string>
+    <string name="library_track_duration_seconds">%1$ds</string>
+    <string name="library_track_playing_title">Playing: %1$s</string>
+    <string name="library_track_options_title">Options for %1$s</string>
+    <string name="library_track_play_title">Play %1$s</string>
+    <plurals name="library_track_song_count">
+        <item quantity="one">%d Song</item>
+        <item quantity="other">%d Songs</item>
+    </plurals>
+</resources>
