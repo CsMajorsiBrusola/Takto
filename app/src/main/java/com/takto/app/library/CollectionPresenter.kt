@@ -7,8 +7,8 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.view.animation.LinearInterpolator
-import android.view.inputmethod.EditorInfo
 import android.widget.BaseAdapter
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
@@ -18,7 +18,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.isVisible
-import androidx.core.widget.doAfterTextChanged
+import androidx.core.view.updateLayoutParams
 import com.takto.app.ui.pillAnimationsEnabled
 import com.takto.app.R
 import com.takto.app.databinding.AlbumTrackBinding
@@ -27,6 +27,7 @@ import com.takto.app.databinding.ScreenLibraryBinding
 import com.takto.app.playback.LocalArtwork
 import com.takto.app.playback.PlaybackConnection
 import com.takto.app.playback.PlaybackState
+import com.takto.app.ui.settings.SettingsPage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -55,7 +56,6 @@ internal class CollectionPresenter(
     private lateinit var viewMenu: LibraryViewMenu
     private var source: List<Album>? = null
     private var focusKey = saved?.getString("collection.focus")
-    private var searchOrigin = saved?.getString("collection.origin")
     private var detailKey = saved?.getString("collection.album")
     private var listPosition = saved?.getInt("collection.row") ?: 0
     private var detail: Album? = null
@@ -98,17 +98,7 @@ internal class CollectionPresenter(
         ui.title.suspendScroll(!enabled || ui.flow.isScrolling)
         ui.artist.suspendScroll(!enabled || ui.flow.isScrolling)
     }
-    private var searching = false
-    private var originIndex = saved?.getInt("collection.originIndex") ?: 0
     private var focusIndex = saved?.getInt("collection.focusIndex") ?: 0
-    private var searchOptions = LibrarySearchOptions(
-        saved?.getString("collection.query").orEmpty(),
-        LibrarySearchFilter.entries.firstOrNull { it.name == saved?.getString("collection.searchFilter") }
-            ?: LibrarySearchFilter.ALL,
-    )
-    private var displayedSearch: LibrarySearchResult? = null
-    private var showingMatchedTracks = saved?.getBoolean("collection.showingMatchedTracks", saved.getBoolean("collection.seedTrackSearch")) == true
-    private val searchFilters = listOf(ui.searchAll, ui.searchSongs, ui.searchAlbums, ui.searchArtists, ui.searchPlaylists)
     private val ivory = context.getColor(R.color.takto_portrait_primary)
     private val gold = context.getColor(R.color.player_champagne)
     private val filters = LibraryBrowseControlsBinding.inflate(inflater)
@@ -124,11 +114,24 @@ internal class CollectionPresenter(
         model::setGlobalSearch, ::openGlobalCollection, { tracks, index ->
             playTracks(tracks, index, null, "global_search")
         }, { anchor, track -> songActions.show(anchor, track) })
+    private val settings = SettingsPage(
+        context,
+        ui.appearanceSettings.root.also { ui.root.removeView(it) },
+        refresh,
+        { model.state.value.hasPermission },
+        { dialog.show() },
+        playback,
+        saved,
+    )
+    private val settingsSlot = FrameLayout(context).apply {
+        clipChildren = false
+        clipToPadding = false
+        addView(settings, FrameLayout.LayoutParams(-1, -1))
+    }
 
     private fun openGlobalCollection(album: Album) {
         source = null
         ui.flow.submit(listOf(album), album.key, artwork)
-        showingMatchedTracks = false
         openAlbum(album, animate = false)
     }
 
@@ -140,11 +143,11 @@ internal class CollectionPresenter(
                 return
             }
             when {
+                destination == Destination.SETTINGS && settings.back() -> Unit
                 destination == Destination.SEARCH && detail != null -> closeAlbum(false)
                 destination != Destination.LIBRARY -> navigate(Destination.LIBRARY)
                 detail != null -> closeAlbum()
                 ui.detail.isVisible -> Unit
-                searching -> cancelSearch()
                 singerKey != null -> leaveSinger()
             }
         }
@@ -158,16 +161,13 @@ internal class CollectionPresenter(
             button.setTextColor(ivory)
         }
         ui.trackList.adapter = adapter
+        ui.trackAlbumTitle.marqueeAfterLastLine = true
         ui.trackList.setOnItemClickListener { _, _, position, _ ->
             visibleTracks.getOrNull(ui.trackList.trackPosition(position))
                 ?.let { track -> collectionPositions[track.uri.toString()]?.let { play(it) } }
         }
         ui.trackAnchor.setOnClickListener { closeAlbum() }
         ui.trackBack.setOnClickListener { closeAlbum() }
-        ui.trackShowAll.setOnClickListener {
-            showingMatchedTracks = false
-            updateTrackResults(focusedTrackUri(), ui.trackList.focusedPosition)
-        }
         ui.trackPlay.setOnClickListener { play(0, shuffle = false) }
         ui.trackShuffle.setOnClickListener {
             detail?.tracks?.indices?.takeUnless { it.isEmpty() }?.let { play(it.random(), shuffle = true) }
@@ -200,50 +200,36 @@ internal class CollectionPresenter(
             browseList?.focusedKey?.let { focusKey = it }
             refresh()
         }
-        ui.appearanceSettings.libraryBrowsing.setOnClickListener { dialog.show() }
-        ui.find.setOnClickListener { openLibrarySearch() }
         viewMenu = LibraryViewMenu(ui.headingControls, ui.libraryViewMode, viewMode,
             onSelect = ::switchView, onOpenChanged = { open ->
                 menuOpen = open
                 syncBack()
             })
-        ui.searchPill.query.setText(searchOptions.query)
-        ui.searchPill.query.setSelection(ui.searchPill.query.length())
-        ui.searchPill.query.doAfterTextChanged {
-            if (searching) updateSearch(searchOptions.copy(query = it?.toString().orEmpty()))
-        }
-        ui.searchPill.query.setOnEditorActionListener { _, action, _ ->
-            if (action != EditorInfo.IME_ACTION_DONE) false else {
-                ui.searchPill.query.clearFocus()
-                insets.hide(WindowInsetsCompat.Type.ime())
-                true
-            }
-        }
-        ui.searchPill.clear.setOnClickListener { ui.searchPill.query.text.clear() }
-        ui.cancel.setOnClickListener { cancelSearch() }
-        searchFilters.zip(LibrarySearchFilter.entries).forEach { (view, filter) ->
-            view.setOnClickListener { updateSearch(searchOptions.copy(filter = filter)) }
-        }
         ui.openPlayer.setOnClickListener { showPlayer() }
         ui.miniCover.clipToOutline = true
         ui.toggle.setOnClickListener { playback.togglePlayback() }
         ui.miniNext.setOnClickListener { playback.next() }
         ui.root.addView(global, ui.root.indexOfChild(ui.footer), LinearLayout.LayoutParams(-1, 0, 1f))
+        ui.root.addView(settingsSlot, ui.root.indexOfChild(ui.footer), LinearLayout.LayoutParams(-1, 0, 1f))
         ui.navSearch.setOnClickListener { navigate(Destination.SEARCH) }
         ui.navHome.setOnClickListener { navigate(Destination.HOME) }
         ui.navLibrary.setOnClickListener { navigate(Destination.LIBRARY) }
         ui.navSettings.setOnClickListener { navigate(Destination.SETTINGS) }
         ui.footer.attachCaption(ui.info)
         ui.footer.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
-            if (bottom - top != oldBottom - oldTop) onImeInsets(imeOverlap)
+            if (bottom - top != oldBottom - oldTop) {
+                onImeInsets(imeOverlap)
+                // Extend the Settings viewport inside its slot while the footer keeps its normal layout.
+                settings.updateLayoutParams<FrameLayout.LayoutParams> { bottomMargin = -ui.footer.height }
+                settings.setFooterClearance(ui.footer.height)
+                ui.trackList.setBottomClearance(ui.footer.height)
+            }
         }
-        search(saved?.getBoolean("collection.search") == true)
         if (destination == Destination.SEARCH) global.activate(true)
-        else model.setGlobalSearch(searchOptions.takeIf { searching })
         syncDestination()
         scope.launch {
             model.catalog.collect { catalog ->
-                if (catalog != null && !searching) {
+                if (catalog != null) {
                     renderLibrary(model.state.value, lastPlayer?.connectionFailed == true)
                 }
             }
@@ -261,20 +247,6 @@ internal class CollectionPresenter(
                     val album = groups.collection(key)
                     if (album != null && album != detail) openGlobalCollection(album)
                     else if (album == null && !model.state.value.isLoading) closeAlbum(false)
-                } else if (searching && result?.options == searchOptions) {
-                    if (detail == null) showSearchResults(result)
-                    else {
-                        val previousMatches = displayedSearch?.matchingTracks?.get(detailKey)
-                        val updated = result.sourceCollections.firstOrNull { it.key == detailKey }
-                        displayedSearch = result
-                        if (updated == null) closeAlbum()
-                        else if (updated != detail) {
-                            listPosition = ui.trackList.focusedPosition
-                            openAlbum(updated, animate = false)
-                        } else if (showingMatchedTracks && previousMatches != result.matchingTracks[detailKey]) {
-                            updateTrackResults(focusedTrackUri(), ui.trackList.focusedPosition)
-                        }
-                    }
                 }
             }
         }
@@ -285,7 +257,7 @@ internal class CollectionPresenter(
         viewMenu.close()
         when {
             item.creation -> workflows.start()
-            !searching && category == Category.SINGER && singerKey == null -> enterSinger(item)
+            category == Category.SINGER && singerKey == null -> enterSinger(item)
             else -> openAlbum(item)
         }
     }
@@ -308,7 +280,7 @@ internal class CollectionPresenter(
     }
 
     private fun submitBrowseItems(items: List<Album>, key: String?) {
-        if (viewMode == LibraryViewMode.FLOW || searching) {
+        if (viewMode == LibraryViewMode.FLOW) {
             ui.flow.submit(items, key, artwork, focusIndex)
             return
         }
@@ -331,27 +303,10 @@ internal class CollectionPresenter(
         browseList = null
     }
 
-    private fun openLibrarySearch() {
-        if (detail != null) closeAlbum(animate = false)
-        browseList?.focusedKey?.let { focusKey = it }
-        searchOrigin = focusKey
-        originIndex = focusIndex
-        search(true)
-        model.setGlobalSearch(searchOptions)
-        ui.searchPill.query.requestFocus()
-        ui.searchPill.query.post {
-            if (searching && ui.searchPill.query.hasFocus()) insets.show(WindowInsetsCompat.Type.ime())
-        }
-    }
-
     private fun navigate(next: Destination) {
         if (destination == next) return
         viewMenu.close()
         songActions.dismiss()
-        if (searching && next != Destination.LIBRARY) {
-            ui.searchPill.query.clearFocus()
-            insets.hide(WindowInsetsCompat.Type.ime())
-        }
         val leavingSearch = destination == Destination.SEARCH
         if (leavingSearch || next == Destination.SEARCH) {
             if (detailKey != null) closeAlbum(false)
@@ -360,9 +315,8 @@ internal class CollectionPresenter(
         destination = next
         if (next == Destination.SEARCH) global.activate(true)
         if (leavingSearch) {
-            model.setGlobalSearch(searchOptions.takeIf { searching })
-            if (searching) displayedSearch?.let(::showSearchResults)
-            else lastLibrary?.let { renderLibrary(it, lastPlayer?.connectionFailed == true) }
+            model.setGlobalSearch(null)
+            lastLibrary?.let { renderLibrary(it, lastPlayer?.connectionFailed == true) }
         }
         syncDestination()
     }
@@ -374,6 +328,7 @@ internal class CollectionPresenter(
         // Only shorten the result lists. The keyboard covers the footer first.
         val covered = (overlap - ui.footer.height).coerceAtLeast(0)
         if (global.paddingBottom != covered) global.setPadding(0, 0, 0, covered)
+        settings.setKeyboardOverlap(if (destination == Destination.SETTINGS) overlap else 0)
     }
 
     private fun syncDestination(animateTracks: Boolean = false) {
@@ -381,6 +336,9 @@ internal class CollectionPresenter(
         ui.footer.isVisible = true
         val page = destination == Destination.SEARCH
         global.show(page && detail == null)
+        val showSettings = destination == Destination.SETTINGS
+        settings.show(showSettings)
+        settingsSlot.isVisible = showSettings
         ui.navigation.select(when (destination) {
             Destination.HOME -> ui.navHome
             Destination.LIBRARY -> ui.navLibrary
@@ -398,11 +356,13 @@ internal class CollectionPresenter(
     }
 
     private fun syncBack() {
+        ui.root.clipChildren = destination != Destination.SETTINGS && !ui.detail.isVisible
         syncRefreshButton(model.state.value.isLoading)
-        onBrowseSearchVisibilityChanged(detail == null && (
-            destination == Destination.SEARCH || (destination == Destination.LIBRARY && searching)
-        ))
-        back.isEnabled = menuOpen || destination != Destination.LIBRARY || searching || singerKey != null || detail != null || ui.detail.isVisible
+        onBrowseSearchVisibilityChanged(
+            (detail == null && destination == Destination.SEARCH) ||
+                destination == Destination.SETTINGS
+        )
+        back.isEnabled = menuOpen || destination != Destination.LIBRARY || singerKey != null || detail != null || ui.detail.isVisible
         syncBrowseCaption()
     }
 
@@ -421,98 +381,10 @@ internal class CollectionPresenter(
     private fun artist(album: Album) = album.artist ?: context.getString(
         if (album.compilation) R.string.various_artists else R.string.unknown_artist
     )
-    private fun search(value: Boolean) {
-        if (value) removeBrowseList()
-        searching = value
-        ui.heading.visibility = if (value) View.INVISIBLE else View.VISIBLE
-        ui.searchBar.isVisible = value
-        syncSearchFilters()
-        syncBack()
-        syncFlowActive()
-    }
-
-    private fun syncSearchFilters() {
-        ui.searchPill.clear.isVisible = searchOptions.query.isNotEmpty()
-        searchFilters.forEachIndexed { index, view ->
-            view.isSelected = LibrarySearchFilter.entries[index] == searchOptions.filter
-        }
-    }
-
-    private fun updateSearch(options: LibrarySearchOptions) {
-        searchOptions = options
-        syncSearchFilters()
-        model.setGlobalSearch(options)
-    }
-
-    private fun cancelSearch() {
-        ui.searchPill.query.clearFocus()
-        insets.hide(WindowInsetsCompat.Type.ime())
-        ui.footer.isVisible = true
-        focusKey = searchOrigin
-        focusIndex = originIndex
-        searchOrigin = null
-        displayedSearch = null
-        searchOptions = LibrarySearchOptions()
-        search(false)
-        ui.searchPill.query.text.clear()
-        model.setGlobalSearch(null)
-        source = null
-        lastLibrary?.let { renderLibrary(it, lastPlayer?.connectionFailed == true) }
-    }
 
     private fun showCaption(album: Album) {
         ui.title.text = title(album)
-        val matches = displayedSearch?.matchingTracks?.get(album.key)?.size ?: 0
-        ui.artist.text = if (album.liked) null else if (matches == 0) artist(album) else {
-            val count = context.resources.getQuantityString(R.plurals.library_search_matching_songs, matches, matches)
-            context.getString(R.string.library_search_caption, artist(album), count)
-        }
-    }
-
-    private fun showSearchResults(result: LibrarySearchResult) {
-        displayedSearch = result
-        val matches = result.collections
-        val items = when (result.options.filter) {
-            LibrarySearchFilter.ALL, LibrarySearchFilter.PLAYLISTS -> matches + createCassette
-            else -> matches
-        }
-        if (source != items) {
-            source = items
-            // Prefer a real match when typing brings results back after an empty search.
-            val key = focusKey.takeUnless { it == createCassette.key && matches.isNotEmpty() }
-            val fallback = focusIndex.coerceAtMost(matches.lastIndex.coerceAtLeast(0))
-            ui.flow.submit(items, key, artwork, fallback, animateChanges = true)
-        }
-        val hasResults = items.isNotEmpty()
-        ui.flow.selected?.let(::showCaption)
-        if (!hasResults) {
-            ui.title.text = null
-            ui.artist.text = null
-        }
-        val params = ui.message.layoutParams as LinearLayout.LayoutParams
-        if (params.weight != 1f) {
-            params.weight = 1f
-            params.height = 0
-            ui.message.layoutParams = params
-        }
-        ui.message.isVisible = !hasResults
-        ui.status.isVisible = !hasResults
-        ui.status.setText(R.string.library_search_no_results)
-        ui.libraryAction.isVisible = false
-        ui.flow.isVisible = hasResults
-        ui.coverGroup.isVisible = hasResults
-        if (ui.footer.split) syncBrowseCaption() else ui.info.isVisible = hasResults
-        restoreSearchDetail(result, model.state.value)
-    }
-
-    private fun restoreSearchDetail(result: LibrarySearchResult, state: LibraryState) {
-        val restoring = detailKey ?: return
-        if (detail != null) return
-        val album = result.sourceCollections.firstOrNull { it.key == restoring }
-        if (album != null) openAlbum(album, animate = false, restoring = true)
-        else if (state.hasPermission && !state.isLoading && !state.browse.isUpdating &&
-            result.sourceCollections.any { !it.isPlaylist } == state.tracks.isNotEmpty()
-        ) closeAlbum(animate = false)
+        ui.artist.text = if (album.liked) null else artist(album)
     }
 
     private fun reset() {
@@ -539,15 +411,12 @@ internal class CollectionPresenter(
         showPlayer()
     }
 
-    private fun openAlbum(album: Album, animate: Boolean = true, restoring: Boolean = false) {
+    private fun openAlbum(album: Album, animate: Boolean = true) {
         val entering = detail == null
-        val focus = if (entering) restoredTrack else focusedTrackUri()
+        val keepingHeader = !entering && ui.trackList.atHeaderStart
+        val focus = if (entering) restoredTrack else if (keepingHeader) null else focusedTrackUri()
         restoredTrack = null
-        ui.searchPill.query.clearFocus()
         insets.hide(WindowInsetsCompat.Type.ime())
-        if (destination == Destination.LIBRARY && entering && !restoring && album.key in displayedSearch?.songOnlyCollections.orEmpty()) {
-            showingMatchedTracks = true
-        }
         detail = album
         detailKey = album.key
         trackAlbum = album
@@ -562,31 +431,21 @@ internal class CollectionPresenter(
             else context.getString(R.string.library_track_year_statistics, year, statistics)
         ui.trackArtwork.bind(album, artwork, scope, model.artworkPalettes, model.appearancePreferences.load())
         ui.trackActions.isVisible = album.playlist != null
-        updateTrackResults(focus, listPosition)
+        applyTrackResults(album.tracks, focus, if (keepingHeader) 0 else listPosition)
         syncTrackPlaybackActions()
         if (entering) syncDestination(animateTracks = animate)
     }
 
     private fun closeAlbum(animate: Boolean = true) {
         songActions.dismiss()
-        showingMatchedTracks = false
         restoredTrack = null
         detailKey = null
         detail = null
         listPosition = 0
         syncDestination(animateTracks = animate)
-        if (destination == Destination.LIBRARY && searching) model.globalSearch.value?.takeIf { it.options == searchOptions }?.let(::showSearchResults)
     }
 
     private fun focusedTrackUri(): String? = visibleTracks.getOrNull(ui.trackList.focusedPosition)?.uri?.toString()
-
-    private fun updateTrackResults(focus: String?, fallback: Int) {
-        val album = detail ?: return
-        val matches = displayedSearch?.matchingTracks?.get(album.key).takeIf { showingMatchedTracks }
-        val tracks = if (matches != null) album.tracks.filter { it.uri.toString() in matches } else album.tracks
-        ui.trackShowAll.isVisible = matches != null && tracks.size < album.tracks.size
-        applyTrackResults(tracks, focus, fallback)
-    }
 
     private fun applyTrackResults(tracks: List<Track>, focus: String?, fallback: Int) {
         visibleTracks = tracks
@@ -621,10 +480,12 @@ internal class CollectionPresenter(
         val previous = lastPlayer
         if (state !== lastLibrary || player.connectionFailed != previous?.connectionFailed) {
             renderLibrary(state, player.connectionFailed)
+            if (state.hasPermission != lastLibrary?.hasPermission) settings.refreshPermission()
             lastLibrary = state
         }
         if (player != previous) {
             renderMini(player, previous)
+            settings.renderPlayback(player)
             lastPlayer = player
         }
     }
@@ -680,10 +541,6 @@ internal class CollectionPresenter(
         if (destination == Destination.SEARCH) return
         controls.render(state)
         syncRefreshButton(state.isLoading)
-        if (searching) {
-            displayedSearch?.let { restoreSearchDetail(it, state) }
-            return
-        }
         val ready = state.hasPermission && !state.browse.isUpdating && !state.isLoading
         val catalog = model.catalog.value ?: return
         // Wait for the matching off-thread snapshot before resolving restored keys or a removed album.
@@ -769,7 +626,7 @@ internal class CollectionPresenter(
             if (scanning) R.string.loading_library else R.string.refresh_library
         )
         val icon = ui.filter.drawable
-        if (scanning && active && destination == Destination.LIBRARY && !searching && detail == null) {
+        if (scanning && active && destination == Destination.LIBRARY && detail == null) {
             if (refreshAnimation != null) return
             refreshAnimation = ValueAnimator.ofInt(0, 10000).apply {
                 duration = 900L
@@ -854,21 +711,25 @@ internal class CollectionPresenter(
 
     fun save(out: Bundle) {
         global.save(out)
+        settings.save(out)
         out.putString("collection.category", category.name)
         out.putString("collection.singer", singerKey)
         out.putInt("collection.singerPosition", singerPosition)
         out.putString("collection.destination", destination.name)
         out.putString("collection.focus", if (detail == null) browseList?.focusedKey ?: focusKey else focusKey)
-        out.putString("collection.origin", searchOrigin)
-        out.putInt("collection.originIndex", originIndex)
         out.putInt("collection.focusIndex", focusIndex)
-        out.putString("collection.query", searchOptions.query)
-        out.putString("collection.searchFilter", searchOptions.filter.name)
-        out.putBoolean("collection.showingMatchedTracks", showingMatchedTracks)
-        out.putBoolean("collection.search", searching)
         out.putString("collection.album", detailKey)
-        out.putInt("collection.row", if (detail != null) ui.trackList.focusedPosition else listPosition)
-        out.putString("collection.trackUri", if (detail != null) focusedTrackUri() else restoredTrack)
+        val headerAtTop = detail != null && ui.trackList.atHeaderStart
+        out.putInt("collection.row", when {
+            headerAtTop -> 0
+            detail != null -> ui.trackList.focusedPosition
+            else -> listPosition
+        })
+        out.putString("collection.trackUri", when {
+            headerAtTop -> null
+            detail != null -> focusedTrackUri()
+            else -> restoredTrack
+        })
     }
 
     fun dispose() {

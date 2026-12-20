@@ -4,7 +4,9 @@ import android.graphics.Bitmap
 import android.graphics.Rect
 import android.view.View
 import android.view.ViewTreeObserver
-import androidx.core.view.isVisible
+import androidx.appcompat.content.res.AppCompatResources
+import androidx.core.graphics.drawable.toBitmap
+import com.takto.app.R
 import com.takto.app.databinding.ScreenLibraryBinding
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -21,6 +23,11 @@ internal class LibraryAppearanceController(
     private val libraryBackdrop = LibraryBackdrop(ui.root.context)
     private val previewBackdrop = LibraryBackdrop(ui.root.context)
     private val panel = LibraryAppearancePanel(ui.appearanceSettings, ::changeAppearance)
+    private val sampleArtwork by lazy {
+        checkNotNull(AppCompatResources.getDrawable(ui.root.context, R.drawable.settings_album_sample))
+            .toBitmap(128, 128)
+    }
+    private val samplePalette = ArtworkPalette(0xff41586b.toInt(), 0xffd3a575.toInt(), 0xff72696b.toInt())
     private var appearance = model.appearancePreferences.load()
     private var visible = false
     private var browsing = false
@@ -54,7 +61,6 @@ internal class LibraryAppearanceController(
         browsing = browse
         this.trackAnchor = trackAnchor
         this.settings = settings
-        ui.appearanceSettings.root.isVisible = settings
         render()
     }
 
@@ -99,7 +105,7 @@ internal class LibraryAppearanceController(
 
     private fun render() {
         val artwork = model.focusedArtwork
-        if (settings) panel.render(appearance, artwork?.bitmap)
+        if (settings) panel.render(appearance, artwork?.bitmap ?: sampleArtwork)
         if (!visible || !browsing) libraryBackdrop.show(LibraryAppearance(), null, animate = false)
         if (!visible || !settings) previewBackdrop.show(LibraryAppearance(), null, animate = false)
         if (!visible || (!browsing && !settings)) {
@@ -133,7 +139,7 @@ internal class LibraryAppearanceController(
         }
         val colors = palette.takeIf { awaitingArtwork || artwork != null }
         if (browsing) libraryBackdrop.show(appearance, colors)
-        if (settings) previewBackdrop.show(appearance, colors)
+        if (settings) previewBackdrop.show(appearance, if (artwork == null) samplePalette else colors)
     }
 
     private fun cancelExtraction() {

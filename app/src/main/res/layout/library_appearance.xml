@@ -9,18 +9,6 @@
         android:orientation="vertical"
         android:padding="16dp">
 
-        <TextView
-            style="@style/CollectionText"
-            android:accessibilityHeading="true"
-            android:text="@string/library_appearance_title"
-            android:textSize="24sp"
-            android:textStyle="bold" />
-
-        <Button
-            android:id="@+id/library_browsing"
-            style="@style/CollectionButton"
-            android:text="@string/collection_filters" />
-
         <LinearLayout
             android:id="@+id/appearance_content"
             android:layout_width="match_parent"
@@ -34,25 +22,13 @@
                 android:layout_height="wrap_content"
                 android:orientation="vertical">
 
-                <LinearLayout
+                <TextView
+                    style="@style/CollectionText"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:gravity="center_vertical">
-
-                    <TextView
-                        style="@style/CollectionText"
-                        android:layout_width="0dp"
-                        android:layout_weight="1"
-                        android:text="@string/library_appearance_preview"
-                        android:textStyle="bold" />
-
-                    <Spinner
-                        android:id="@+id/preview_orientation"
-                        android:layout_width="wrap_content"
-                        android:layout_height="48dp"
-                        android:contentDescription="@string/library_appearance_preview"
-                        android:saveEnabled="false" />
-                </LinearLayout>
+                    android:layout_marginBottom="8dp"
+                    android:text="@string/library_appearance_preview"
+                    android:textSize="12sp" />
 
                 <FrameLayout
                     android:id="@+id/preview_surface"
@@ -72,12 +48,14 @@
                 <TextView
                     style="@style/CollectionText"
                     android:text="@string/library_appearance_style"
-                    android:textStyle="bold" />
+                    android:textSize="12sp" />
 
                 <RadioGroup
                     android:id="@+id/background_styles"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:background="@drawable/settings_appearance_group"
+                    android:paddingHorizontal="12dp"
                     android:saveEnabled="false">
 
                     <androidx.appcompat.widget.AppCompatRadioButton
@@ -85,6 +63,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:minHeight="48dp"
+                        android:textSize="14sp"
                         android:text="@string/library_appearance_carbon" />
 
                     <androidx.appcompat.widget.AppCompatRadioButton
@@ -92,6 +71,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:minHeight="48dp"
+                        android:textSize="14sp"
                         android:text="@string/library_appearance_dominant" />
 
                     <androidx.appcompat.widget.AppCompatRadioButton
@@ -99,6 +79,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:minHeight="48dp"
+                        android:textSize="14sp"
                         android:text="@string/library_appearance_gradient" />
 
                     <androidx.appcompat.widget.AppCompatRadioButton
@@ -106,12 +87,14 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:minHeight="48dp"
+                        android:textSize="14sp"
                         android:text="@string/library_appearance_glow" />
                 </RadioGroup>
 
                 <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content">
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="24dp">
 
                     <TextView
                         style="@style/CollectionText"

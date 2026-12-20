@@ -4,8 +4,6 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.view.View
 import android.view.ViewGroup
-import android.widget.AdapterView
-import android.widget.ArrayAdapter
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.SeekBar
@@ -50,20 +48,6 @@ internal class LibraryAppearancePanel(
         binding.previewSurface.addView(artwork, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
         ).apply { setMargins(dp(12), dp(12), dp(12), dp(12)) })
-        binding.previewOrientation.adapter = ArrayAdapter(
-            context,
-            android.R.layout.simple_spinner_item,
-            listOf(context.getString(R.string.library_appearance_preview_portrait),
-                context.getString(R.string.library_appearance_preview_landscape)),
-        ).apply { setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
-        binding.previewOrientation.setSelection(if (landscape) 1 else 0)
-        binding.previewOrientation.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(parent: AdapterView<*>, view: View?, position: Int, id: Long) {
-                setPreviewOrientation(position == 1)
-            }
-
-            override fun onNothingSelected(parent: AdapterView<*>) = Unit
-        }
         setPreviewOrientation(landscape)
         binding.backgroundIntensity.max = (MAX_INTENSITY - MIN_INTENSITY) / INTENSITY_STEP
         render(appearance, null)

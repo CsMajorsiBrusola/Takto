@@ -30,6 +30,7 @@ internal class LandscapeCassettePresenter(
     private data class SeekTarget(val mediaId: String, val durationMs: Long)
 
     private val context = view.context
+    private val finish = CassetteFinishPreferences(context)
     private val artworkRequest = MutableStateFlow<String?>(null)
     private var state = PlaybackState()
     private var visible = false
@@ -63,7 +64,7 @@ internal class LandscapeCassettePresenter(
         state = update
         if (seeking != null && seeking != seekTarget()) view.seek.cancelGesture()
         if (previousId != update.mediaId) {
-            view.setTint(cachedTint(update.mediaId))
+            applyFinish(cachedTint(update.mediaId))
             view.title.restart()
             view.artist.restart()
         }
@@ -130,6 +131,7 @@ internal class LandscapeCassettePresenter(
     }
 
     private fun syncPresentation() {
+        if (visible && active) applyFinish(cachedTint(state.mediaId))
         if (!active || !visible) {
             view.seek.cancelGesture()
             pendingToast?.cancel()
@@ -151,8 +153,13 @@ internal class LandscapeCassettePresenter(
                 cache.put(mediaId, extracted)
                 extracted
             }
-            if (!disposed && artworkRequest.value == mediaId) view.setTint(tint)
+            if (!disposed && artworkRequest.value == mediaId) applyFinish(tint)
         }
+    }
+
+    private fun applyFinish(artworkTint: Int) {
+        val custom = finish.load()
+        view.setTint(custom ?: artworkTint, customFinish = custom != null)
     }
 
     override fun dispose() {

@@ -36,12 +36,18 @@ android {
     }
 
     buildTypes {
+        create("instrumentation") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".instrumentation"
+            matchingFallbacks += "debug"
+        }
         release {
             optimization {
                 enable = false
             }
         }
     }
+    testBuildType = "instrumentation"
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11

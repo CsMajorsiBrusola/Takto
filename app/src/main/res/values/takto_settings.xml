@@ -1,0 +1,49 @@
+<resources>
+    <string name="settings_search_hint">Search settings</string>
+    <string name="settings_no_results">No matching settings</string>
+    <string name="settings_back">Back to Settings</string>
+    <string name="settings_music">Music</string>
+    <string name="settings_personalization">Personalization</string>
+    <string name="settings_system">System</string>
+    <string name="settings_legal">About &amp; Legal</string>
+    <string name="settings_playback">Playback</string>
+    <string name="settings_local_music">Local Music</string>
+    <string name="settings_appearance">Appearance</string>
+    <string name="settings_cassette">Cassette Customization</string>
+    <string name="settings_performance">Performance</string>
+    <string name="settings_about">About Takto.</string>
+    <string name="settings_getting_started">Getting Started</string>
+    <string name="settings_privacy">Privacy Policy</string>
+    <string name="settings_terms">Terms &amp; Conditions</string>
+    <string name="settings_licenses">Open-source Licenses</string>
+    <string name="settings_session">Playback session</string>
+    <string name="settings_session_summary">Takto saves your queue and position for your next listening session.</string>
+    <string name="settings_shuffle">Shuffle</string>
+    <string name="settings_repeat">Repeat</string>
+    <string name="settings_on">On</string>
+    <string name="settings_off">Off</string>
+    <string name="settings_repeat_one">Repeat one</string>
+    <string name="settings_repeat_all">Repeat all</string>
+    <string name="settings_refresh">Refresh library</string>
+    <string name="settings_music_access">Music access</string>
+    <string name="settings_music_allowed">Allowed</string>
+    <string name="settings_music_denied">Permission required</string>
+    <string name="settings_performance_summary">There are no adjustable performance preferences.</string>
+    <string name="settings_brand">Takto.</string>
+    <string name="settings_tagline">Physical media in the digital age.</string>
+    <string name="settings_version">Version %1$s</string>
+    <string name="settings_guide_library">Grant music access to browse audio stored on your device. Use Refresh library after adding new music.</string>
+    <string name="settings_guide_play">Choose an album or track to listen. Tap the currently playing pill for playback controls.</string>
+    <string name="settings_guide_search">Use Search in the navigation bar to find tracks, albums, artists, and playlists.</string>
+    <string name="settings_privacy_unavailable">A Privacy Policy has yet to be published in Takto.</string>
+    <string name="settings_terms_unavailable">Terms &amp; Conditions have yet to be published in Takto.</string>
+    <string name="settings_apache">Apache License, Version 2.0</string>
+    <string name="settings_dependency_names">Direct dependencies covered by this license include AndroidX (AppCompat, Media3, Lifecycle, and Room), Material Components for Android, and Kotlin Coroutines.</string>
+    <item name="settings_music_access_row" type="id" />
+    <item name="settings_refresh_row" type="id" />
+    <item name="settings_session_row" type="id" />
+    <item name="settings_repeat_row" type="id" />
+    <item name="settings_shuffle_row" type="id" />
+    <item name="settings_filters_row" type="id" />
+    <item name="settings_open_appearance" type="id" />
+</resources>

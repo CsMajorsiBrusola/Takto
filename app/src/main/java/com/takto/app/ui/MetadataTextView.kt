@@ -31,6 +31,12 @@ class MetadataTextView @JvmOverloads constructor(
     private var animator: ValueAnimator? = null
     internal var offsetPx = 0f
         private set
+    internal var marqueeAfterLastLine = false
+        set(value) {
+            if (field == value) return
+            field = value
+            restart()
+        }
 
     fun suspendScroll(value: Boolean) {
         if (suspended == value) return
@@ -90,8 +96,12 @@ class MetadataTextView @JvmOverloads constructor(
     private fun prepare(available: Int) {
         dirty = false
         val lines = layout ?: return
-        overflowing = lines.lineCount > 1 || (lines.lineCount == 1 &&
-            (lines.getEllipsisCount(0) > 0 || lines.getLineWidth(0) > available))
+        overflowing = if (marqueeAfterLastLine) {
+            lines.lineCount > 0 && lines.getEllipsisCount(lines.lineCount - 1) > 0
+        } else {
+            lines.lineCount > 1 || (lines.lineCount == 1 &&
+                (lines.getEllipsisCount(0) > 0 || lines.getLineWidth(0) > available))
+        }
         if (!overflowing || suspended || !visibleToUser || !hasWindowFocus() || available <= 0 || !motionEnabled()) return
         val label = text.toString().replace('\n', ' ')
         val width = ceil(Layout.getDesiredWidth(label, paint)).toInt()

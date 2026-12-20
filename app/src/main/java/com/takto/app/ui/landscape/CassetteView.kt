@@ -32,13 +32,11 @@ class CassetteView @JvmOverloads constructor(
     private val slots = mutableListOf<Slot>()
     internal val title = label(MetadataTextView(context), 34f, 38f, 460f, 39f, 32f, Typeface.SERIF)
     internal val artist = label(MetadataTextView(context), 35f, 80f, 454f, 18f, 11f).apply { letterSpacing = .09f }
-    @Suppress("unused")
     private val side = label(TextView(context), 496f, 34f, 37f, 36f, 30f).apply {
         setText(R.string.takto_cassette_side)
         gravity = Gravity.END or Gravity.CENTER_VERTICAL
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
-    @Suppress("unused")
     private val fidelity = label(TextView(context), 35f, 250f, 140f, 14f, 8.5f).apply {
         setText(R.string.takto_cassette_fidelity)
         letterSpacing = .08f
@@ -73,6 +71,7 @@ class CassetteView @JvmOverloads constructor(
     private var leftAngle = 0f
     private var rightAngle = 0f
     private var color = DEFAULT_LABEL_COLOR
+    private var lightInk = false
     private var moving = false
     private var lastFrame = 0L
     private var framePending = false
@@ -82,9 +81,21 @@ class CassetteView @JvmOverloads constructor(
         setWillNotDraw(false)
     }
 
-    internal fun setTint(tint: Int) {
-        if (color == tint) return
+    internal fun setTint(tint: Int, customFinish: Boolean = false) {
+        val useLightInk = customFinish && androidx.core.graphics.ColorUtils.calculateLuminance(tint) < .23
+        if (color == tint && lightInk == useLightInk) return
         color = tint
+        lightInk = useLightInk
+        val ink = if (lightInk) {
+            context.getColor(R.color.player_ivory)
+        } else {
+            0xFF182023.toInt()
+        }
+        title.setTextColor(ink)
+        artist.setTextColor(ink)
+        side.setTextColor(ink)
+        fidelity.setTextColor(ink)
+        format.setTextColor(ink)
         invalidate()
     }
 

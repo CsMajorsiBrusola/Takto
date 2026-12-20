@@ -1,15 +1,12 @@
 package com.takto.app.library
 
-import android.content.ContentValues
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Rect
 import android.net.Uri
-import android.os.Build
 import android.os.SystemClock
-import android.provider.MediaStore
 import android.util.Log
 import android.view.ContextThemeWrapper
 import android.view.KeyEvent
@@ -42,6 +39,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.takto.app.MainActivity
 import com.takto.app.R
 import com.takto.app.TaktoApplication
+import com.takto.app.library.db.TrackEntity
 import com.takto.app.databinding.AlbumTrackBinding
 import com.takto.app.databinding.ScreenLibraryBinding
 import com.takto.app.playback.LocalArtwork
@@ -52,13 +50,9 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TestRule
-import java.io.OutputStream
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
 import kotlin.math.abs
@@ -203,7 +197,6 @@ class TrackRailIntegrationTest {
                 val rail = bounds(ui.trackList)
                 val back = bounds(ui.trackBack)
                 assertEquals(ui.footer.paddingLeft, back.left)
-                assertEquals(View.GONE, ui.trackShowAll.visibility)
                 assertEquals(bounds(ui.detail), bounds(ui.trackArtwork))
                 if (landscape) {
                     assertTrue(anchor.right <= rail.left)
@@ -215,7 +208,7 @@ class TrackRailIntegrationTest {
                     assertTrue(header.height() > 0)
                     assertTrue(anchor.bottom <= caption.top)
                     assertTrue(caption.bottom <= actions.top)
-                    assertTrue(actions.bottom <= header.bottom)
+                    assertEquals(px(24), header.bottom - actions.bottom)
                     assertEquals(rail.top, header.top)
                     assertEquals(0, ui.trackList.firstVisiblePosition)
                     val first = checkNotNull(trackRow(ui.trackList, 0))
@@ -223,6 +216,10 @@ class TrackRailIntegrationTest {
                     assertTrue(bounds(first).bottom <= rail.bottom)
                 }
                 repeat(20) { ui.trackList.scrollListBy(rowHeight) }
+                if (landscape) {
+                    assertTrue(ui.trackBelowCassette.translationY == 0f)
+                    assertEquals(0, ui.trackArtwork.scrollOffsetPx)
+                }
                 if (rowCount == 1) assertEquals(0, ui.trackList.focusedPosition)
                 motion.dispose()
             }
@@ -230,32 +227,32 @@ class TrackRailIntegrationTest {
     }
 
     @Test fun opensTheSelectedAlbumAndPlaylistAndPlaysTheTappedTrackInListOrder() {
-        assumeTrue(Build.VERSION.SDK_INT >= 29)
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val resolver = context.contentResolver
         val app = context.applicationContext as TaktoApplication
         val name = "RailFixture${SystemClock.elapsedRealtime()}"
         val playlist = PlaylistDraft(name = "$name Playlist")
         val destination = PlaylistDraft(name = "Rail action destination ${SystemClock.elapsedRealtime()}")
         val fixtures = mutableListOf<Uri>()
+        val audio = PrivateAudioFixtures(context, "track-rail")
         try {
-            repeat(12) { index ->
+            app.instrumentationAudioItems = List(12) { index ->
                 val trackName = "$name ${index.toString().padStart(2, '0')} A long title for the " +
                     "cassette rail that must stay inside its available space"
-                val uri = checkNotNull(resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-                    ContentValues().apply {
-                        put(MediaStore.Audio.Media.DISPLAY_NAME, "$trackName.wav")
-                        put(MediaStore.Audio.Media.TITLE, trackName)
-                        put(MediaStore.Audio.Media.ALBUM, name)
-                        put(MediaStore.Audio.Media.ARTIST, name)
-                        put(MediaStore.Audio.Media.MIME_TYPE, "audio/wav")
-                        put(MediaStore.Audio.Media.IS_PENDING, 1)
-                    }))
+                val uri = audio.silentWave(trackName, sampleRate = 8_000, seconds = 15)
                 fixtures += uri
-                checkNotNull(resolver.openOutputStream(uri)).use(::writeWave)
-            }
-            fixtures.forEach { uri ->
-                resolver.update(uri, ContentValues().apply { put(MediaStore.Audio.Media.IS_PENDING, 0) }, null, null)
+                val indexed = IndexedTrackMetadata(title = trackName, artist = name, album = name)
+                TrackEntity(
+                    volume = "takto-test",
+                    mediaStoreId = index.toLong(),
+                    contentUri = uri.toString(),
+                    indexed = indexed,
+                    title = trackName,
+                    artistCredit = TrackMetadataResolver.resolve(indexed, null).artistCredit,
+                    album = name,
+                    albumId = 1,
+                    durationMs = 15_000,
+                    resolverVersion = TrackMetadataResolver.VERSION,
+                )
             }
             val playlistOrder = fixtures.asReversed()
             playlist.songs.addAll(playlistOrder.map(Uri::toString))
@@ -308,67 +305,32 @@ class TrackRailIntegrationTest {
                             assertRows(activity, album.tracks.map(Track::uri))
                         }
                         activity.onBackPressedDispatcher.onBackPressed()
-                        activity.findViewById<View>(R.id.find).performClick()
-                        activity.findViewById<View>(R.id.search_songs).performClick()
-                        activity.findViewById<EditText>(R.id.query).setText("$name 07")
-                    }
-                    await("song search retains the studio album with one matching track") {
-                        var ready = false
-                        scenario.onActivity { activity ->
-                            ready = !activity.findViewById<View>(R.id.detail).isShown &&
-                                activity.findViewById<CassetteFlow>(R.id.flow).selected?.key == album.key &&
-                                model.globalSearch.value?.matchingTracks?.get(album.key) == setOf(fixtures[7].toString())
-                        }
-                        ready
+                        flow.performClick()
                     }
                     val timeline = timelineConnection.get(10, TimeUnit.SECONDS)
                     val originalAlbumQueue = album.tracks.map(Track::uri)
                     val songIndex = originalAlbumQueue.indexOf(fixtures[7])
-                    scenario.onActivity { activity ->
-                        val flow = activity.findViewById<CassetteFlow>(R.id.flow)
-                        assertEquals(album.key, flow.selected?.key)
-                        flow.performClick()
-                        assertRows(activity, listOf(fixtures[7]))
-                    }
+                    scenario.onActivity { rail(it).restoreFocus(songIndex) }
                     await("the seeded song row is laid out") {
                         var ready = false
-                        scenario.onActivity { ready = trackRow(rail(it), 0) != null }
+                        scenario.onActivity { ready = trackRow(rail(it), songIndex) != null }
                         ready
                     }
-                    tapRowControl(scenario, 0, R.id.title)
-                    await("the song result starts playback") {
+                    tapRowControl(scenario, songIndex, R.id.title)
+                    await("the album song starts playback") {
                         player.playback.state.value.let { it.isPlaying && it.mediaId == fixtures[7].toString() }
                     }
                     assertTimeline(scenario, timeline, originalAlbumQueue, songIndex)
                     scenario.onActivity { activity ->
                         activity.onBackPressedDispatcher.onBackPressed()
-                        val flow = activity.findViewById<CassetteFlow>(R.id.flow)
-                        val showAll = activity.findViewById<View>(R.id.track_show_all)
-                        assertEquals(View.VISIBLE, showAll.visibility)
-                        showAll.performClick()
-                        assertRows(activity, album.tracks.map(Track::uri))
-                        assertEquals(songIndex, rail(activity).focusedPosition)
-                        assertEquals(View.GONE, showAll.visibility)
-                        activity.findViewById<View>(R.id.track_back).performClick()
-                        assertEquals("$name 07", activity.findViewById<EditText>(R.id.query).text.toString())
-                        assertTrue(activity.findViewById<View>(R.id.search_songs).isSelected)
-                        assertEquals(album.key, flow.selected?.key)
-                        activity.findViewById<View>(R.id.cancel).performClick()
-                        assertTrue(activity.findViewById<View>(R.id.category_albums).isSelected)
-                        assertEquals(album.key, flow.selected?.key)
-                        activity.findViewById<View>(R.id.category_playlists).performClick()
-                        activity.findViewById<View>(R.id.find).performClick()
-                        val query = activity.findViewById<EditText>(R.id.query)
-                        assertEquals("", query.text.toString())
-                        activity.findViewById<View>(R.id.search_playlists).performClick()
-                        query.setText(name)
+                        activity.findViewById<View>(R.id.nav_search).performClick()
+                        activity.findViewById<EditText>(R.id.global_query).setText(playlist.name)
                     }
                     await("playlist title finds the original playlist within global search") {
                         var ready = false
                         scenario.onActivity { activity ->
-                            val flow = activity.findViewById<CassetteFlow>(R.id.flow)
-                            ready = !activity.findViewById<View>(R.id.detail).isShown &&
-                                flow.selected?.key == "playlist:${playlist.id}"
+                            val list = activity.findViewById<ListView>(R.id.global_collections)
+                            ready = list.isShown && list.childCount == 2
                         }
                         ready
                     }
@@ -376,9 +338,8 @@ class TrackRailIntegrationTest {
                     assertTrue(player.playback.state.value.willPlay)
                     scenario.onActivity { activity ->
                         player.playback.togglePlayback()
-                        val flow = activity.findViewById<CassetteFlow>(R.id.flow)
-                        assertEquals("playlist:${playlist.id}", flow.selected?.key)
-                        assertTrue(flow.performClick())
+                        val list = activity.findViewById<ListView>(R.id.global_collections)
+                        assertTrue(list.getChildAt(1).performClick())
                         assertRows(activity, playlistOrder)
                         val statistics = activity.findViewById<TextView>(R.id.track_album_statistics).text.toString()
                         val songs = activity.resources.getQuantityString(R.plurals.library_track_song_count,
@@ -387,9 +348,8 @@ class TrackRailIntegrationTest {
                     }
 
                     scenario.onActivity { activity ->
-                        assertEquals(View.GONE, activity.findViewById<View>(R.id.track_show_all).visibility)
                         assertRows(activity, playlistOrder)
-                        assertEquals(name, activity.findViewById<EditText>(R.id.query).text.toString())
+                        assertEquals(playlist.name, activity.findViewById<EditText>(R.id.global_query).text.toString())
                     }
 
                     await("playlist track rail laid out") {
@@ -479,10 +439,9 @@ class TrackRailIntegrationTest {
                     }
                     scenario.onActivity { activity ->
                         assertSame(player, ViewModelProvider(activity)[PlayerViewModel::class.java])
-                        assertEquals(name, activity.findViewById<EditText>(R.id.query).text.toString())
+                        assertEquals(playlist.name, activity.findViewById<EditText>(R.id.global_query).text.toString())
                         assertEquals(name, model.state.value.browse.options.rawQuery)
-                        assertTrue(activity.findViewById<View>(R.id.category_playlists).isSelected)
-                        assertTrue(activity.findViewById<View>(R.id.search_playlists).isSelected)
+                        assertTrue(activity.findViewById<View>(R.id.nav_search).isSelected)
                         assertRows(activity, playlistOrder)
                         val rail = rail(activity)
                         val row = checkNotNull(trackRow(rail, targetPosition))
@@ -586,7 +545,7 @@ class TrackRailIntegrationTest {
                     }
                     openRowMenu(scenario, 0)
                     onView(withId(R.id.song_action_next)).perform(activateAction)
-                    val shuffledQueue = playlistOrder.toMutableList().apply { add(shuffledIndex + 1, fixtures[7]) }
+                    val shuffledQueue = playlistOrder.toMutableList().apply { add(shuffledIndex + 1, playlistOrder[0]) }
                     assertTimeline(scenario, timeline, shuffledQueue, shuffledIndex)
                     scenario.onActivity { player.playback.next() }
                     assertTimeline(scenario, timeline, shuffledQueue, shuffledIndex + 1)
@@ -597,7 +556,9 @@ class TrackRailIntegrationTest {
                     assertTimeline(scenario, timeline, playlistOrder, 0)
                 } finally {
                     scenario.onActivity {
-                        if (player.playback.state.value.willPlay) player.playback.togglePlayback()
+                        if (timelineConnection.isDone && !timelineConnection.isCancelled) {
+                            runCatching { timelineConnection.get().clearMediaItems() }
+                        }
                         MediaController.releaseFuture(timelineConnection)
                         model.setBrowseOptions(originalOptions)
                     }
@@ -607,11 +568,17 @@ class TrackRailIntegrationTest {
             context.getSharedPreferences("library_song_likes", Context.MODE_PRIVATE).edit().apply {
                 fixtures.forEach { remove(it.toString()) }
             }.apply()
-            runBlocking {
-                app.playlistRepository.delete(playlist.id)
-                app.playlistRepository.delete(destination.id)
+            app.instrumentationAudioItems = emptyList()
+            try {
+                runBlocking {
+                    app.playlistRepository.delete(playlist.id)
+                    app.playlistRepository.delete(destination.id)
+                    app.libraryRepository.refresh(force = true)
+                    app.playbackSessionStore.clear()
+                }
+            } finally {
+                audio.close()
             }
-            fixtures.forEach { resolver.delete(it, null, null) }
         }
     }
 
@@ -751,7 +718,6 @@ class TrackRailIntegrationTest {
 
     private fun assertRows(activity: MainActivity, expected: List<Uri>) {
         assertTrue(activity.findViewById<View>(R.id.detail).isShown)
-        assertTrue(activity.findViewById<View>(R.id.heading).isShown || activity.findViewById<View>(R.id.search_bar).isShown)
         val rail = rail(activity)
         assertEquals(expected, (rail.headerViewsCount until rail.count).map { (rail.getItemAtPosition(it) as Track).uri })
     }
@@ -762,17 +728,5 @@ class TrackRailIntegrationTest {
             assertTrue("Timed out waiting for $reason", SystemClock.elapsedRealtime() < deadline)
             SystemClock.sleep(50)
         }
-    }
-
-    private fun writeWave(output: OutputStream) {
-        val sampleRate = 8_000
-        val bytes = sampleRate * 2 * 15
-        val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
-            .put("RIFF".encodeToByteArray()).putInt(bytes + 36)
-            .put("WAVEfmt ".encodeToByteArray()).putInt(16).putShort(1).putShort(1)
-            .putInt(sampleRate).putInt(sampleRate * 2).putShort(2).putShort(16)
-            .put("data".encodeToByteArray()).putInt(bytes)
-        output.write(header.array())
-        output.write(ByteArray(bytes))
     }
 }

@@ -20,6 +20,7 @@
         android:id="@+id/library_stage"
         android:layout_width="match_parent"
         android:layout_height="0dp"
+        android:clipChildren="false"
         android:layout_weight="1">
     <FrameLayout
         android:id="@+id/browse"
@@ -122,12 +123,6 @@
                     android:contentDescription="@string/refresh_library" />
 
                 <ImageButton
-                    android:id="@+id/find"
-                    style="@style/LibraryHeaderIcon"
-                    android:src="@drawable/library_search"
-                    android:contentDescription="@string/collection_search" />
-
-                <ImageButton
                     android:id="@+id/library_view_mode"
                     style="@style/LibraryHeaderIcon"
                     android:src="@drawable/ic_library_mode_flow"
@@ -200,65 +195,6 @@
 
         </LinearLayout>
 
-        <LinearLayout
-            android:id="@+id/search_bar"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:gravity="center_horizontal"
-            android:visibility="gone">
-
-            <com.takto.app.library.LiveSearchHeader
-                android:layoutDirection="ltr"
-                android:layout_width="match_parent"
-                android:layout_height="48dp"
-                android:paddingStart="12dp"
-                android:paddingEnd="12dp">
-
-                <include android:id="@+id/search_pill" layout="@layout/search_input" />
-
-                <TextView
-                    android:id="@+id/cancel"
-                    android:layout_width="wrap_content"
-                    android:layout_height="match_parent"
-                    android:layout_gravity="end|center_vertical"
-                    android:minWidth="56dp"
-                    android:paddingStart="8dp"
-                    android:paddingEnd="8dp"
-                    android:background="@drawable/library_live_search_pill"
-                    android:gravity="center"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:text="@android:string/cancel"
-                    android:textSize="14sp"
-                    android:textColor="@color/takto_portrait_primary" />
-            </com.takto.app.library.LiveSearchHeader>
-
-            <com.takto.app.library.LiveSearchFilters
-                android:id="@+id/search_filters"
-                android:layout_width="wrap_content"
-                android:layout_height="48dp"
-                android:gravity="center"
-                android:paddingStart="4dp"
-                android:paddingEnd="4dp">
-
-                <androidx.appcompat.widget.AppCompatTextView android:id="@+id/search_all"
-                    style="@style/LibraryLiveSearchFilter"
-                    android:text="@string/library_category_all" />
-                <androidx.appcompat.widget.AppCompatTextView android:id="@+id/search_songs"
-                    style="@style/LibraryLiveSearchFilter"
-                    android:text="@string/library_search_songs" />
-                <androidx.appcompat.widget.AppCompatTextView android:id="@+id/search_albums"
-                    style="@style/LibraryLiveSearchFilter"
-                    android:text="@string/library_category_albums" />
-                <androidx.appcompat.widget.AppCompatTextView android:id="@+id/search_artists"
-                    style="@style/LibraryLiveSearchFilter"
-                    android:text="@string/library_search_artists" />
-                <androidx.appcompat.widget.AppCompatTextView android:id="@+id/search_playlists"
-                    style="@style/LibraryLiveSearchFilter"
-                    android:text="@string/library_category_playlists" />
-            </com.takto.app.library.LiveSearchFilters>
-        </LinearLayout>
     </FrameLayout>
 
     <FrameLayout
@@ -266,6 +202,7 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:clickable="true"
+        android:clipChildren="false"
         android:visibility="gone">
 
         <com.takto.app.library.ImmersiveTrackArtwork
@@ -277,6 +214,7 @@
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="match_parent"
+            android:clipChildren="false"
             android:orientation="vertical"
             android:paddingStart="@dimen/footer_pill_gap"
             android:paddingEnd="@dimen/footer_pill_gap">
@@ -300,6 +238,7 @@
                         style="@style/CollectionText"
                         android:includeFontPadding="false"
                         android:maxLines="2"
+                        android:ellipsize="end"
                         android:gravity="center"
                         android:textSize="18sp"
                         android:textStyle="bold" />
@@ -308,6 +247,9 @@
                         style="@style/CollectionText"
                         android:gravity="center"
                         android:includeFontPadding="false"
+                        android:layout_marginTop="6dp"
+                        android:maxLines="1"
+                        android:ellipsize="end"
                         android:textSize="14sp"
                         android:textColor="@color/takto_portrait_secondary" />
                     <TextView
@@ -315,6 +257,7 @@
                         style="@style/CollectionText"
                         android:gravity="center"
                         android:includeFontPadding="false"
+                        android:layout_marginTop="4dp"
                         android:textColor="@color/takto_portrait_secondary"
                         android:textSize="12sp" />
                 </LinearLayout>
@@ -326,22 +269,13 @@
                     android:src="@drawable/ic_library_track_back"
                     android:contentDescription="@string/library_close_tracks" />
 
-                <Button
-                    android:id="@+id/track_show_all"
-                    style="@style/CollectionButton"
-                    android:layout_height="48dp"
-                    android:layout_gravity="end|center_vertical"
-                    android:maxWidth="120dp"
-                    android:maxLines="2"
-                    android:textSize="13sp"
-                    android:text="@string/library_track_show_all"
-                    android:visibility="gone" />
             </com.takto.app.library.TrackPickerHeader>
 
             <com.takto.app.library.TrackSelectionLayout
                 android:id="@+id/track_selection"
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
+                android:clipChildren="false"
                 android:layout_weight="1">
 
                 <View
@@ -369,8 +303,8 @@
                     <LinearLayout
                         android:id="@+id/track_primary_actions"
                         android:layout_width="match_parent"
-                        android:layout_height="48dp"
-                        android:layout_marginTop="4dp"
+                        android:layout_height="44dp"
+                        android:layout_marginTop="20dp"
                         android:gravity="center"
                         android:orientation="horizontal">
                         <com.google.android.material.button.MaterialButton

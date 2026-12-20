@@ -2,10 +2,6 @@ package com.takto.app.library
 
 import android.animation.ValueAnimator
 import android.content.Context
-import android.graphics.Canvas
-import android.graphics.LinearGradient
-import android.graphics.Paint
-import android.graphics.Shader
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
@@ -27,10 +23,8 @@ internal class TrackRail(context: Context, attrs: AttributeSet) : ListView(conte
     private val snap = Runnable { centerNearestTrack() }
     val artworkHeader = FrameLayout(context).apply { layoutParams = AbsListView.LayoutParams(-1, 0) }
     var onHeroScroll: (Int) -> Unit = {}
-    private val fade = Paint()
-    private val fadeHeight = (16 * resources.displayMetrics.density).roundToInt()
-    var surfaceColor = { context.getColor(R.color.takto_portrait_surface) }
-    private var fadeColor = Color.TRANSPARENT
+    var footerClearance = 0
+        private set
     private var heroSizeChanged = false
     private var scrollState = OnScrollListener.SCROLL_STATE_IDLE
     private var keyboardPress = false
@@ -66,6 +60,9 @@ internal class TrackRail(context: Context, attrs: AttributeSet) : ListView(conte
 
     private val hasHero get() = artworkHeader.layoutParams.height > 0
     private val rowCount get() = (count - headerViewsCount).coerceAtLeast(0)
+    val atHeaderStart: Boolean
+        get() = if (!hasHero) currentOffset() <= 0
+        else firstVisiblePosition == 0 && (getChildAt(0)?.top ?: 0) >= 0
 
     fun trackPosition(adapterPosition: Int) = adapterPosition - headerViewsCount
 
@@ -81,10 +78,19 @@ internal class TrackRail(context: Context, attrs: AttributeSet) : ListView(conte
         heroSizeChanged = true
     }
 
-    private fun publishHeroOffset() {
-        val offset = if (!hasHero) 0 else if (firstVisiblePosition == 0)
-            (-(getChildAt(0)?.top ?: 0)).coerceAtLeast(0)
-        else artworkHeader.layoutParams.height
+    fun setBottomClearance(pixels: Int) {
+        if (footerClearance == pixels) return
+        footerClearance = pixels
+        requestLayout()
+    }
+
+    fun publishHeroOffset() {
+        val childTop = getChildAt(0)?.top ?: 0
+        val offset = when {
+            !hasHero -> 0
+            firstVisiblePosition == 0 -> (-childTop).coerceAtLeast(0)
+            else -> artworkHeader.layoutParams.height
+        }
         onHeroScroll(offset)
     }
 
@@ -104,7 +110,7 @@ internal class TrackRail(context: Context, attrs: AttributeSet) : ListView(conte
             updateRows()
             return
         }
-        val viewport = measuredHeight
+        val viewport = focusViewport(measuredHeight)
         val top = if (focusAxis == null) {
             focusedPosition * rowHeight - portraitOffset(focusedPosition, viewport)
         } else 0
@@ -126,6 +132,8 @@ internal class TrackRail(context: Context, attrs: AttributeSet) : ListView(conte
 
     private fun centerFor(height: Int): Float = focusAxis?.coerceIn(0f, height.toFloat()) ?: height / 2f
 
+    private fun focusViewport(height: Int) = (height - paddingBottom).coerceAtLeast(0)
+
     private fun scrollLimit(viewport: Int) = (rowCount * rowHeight - viewport).coerceAtLeast(0)
 
     private fun portraitOffset(position: Int, viewport: Int): Int =
@@ -135,10 +143,11 @@ internal class TrackRail(context: Context, attrs: AttributeSet) : ListView(conte
         trackPosition(firstVisiblePosition).coerceAtLeast(0) * rowHeight - (getChildAt(0)?.top ?: 0)
 
     private fun portraitCenter(): Float {
-        val limit = scrollLimit(height)
+        val viewport = focusViewport(height)
+        val limit = scrollLimit(viewport)
         if (limit == 0) return rowHeight / 2f
         val offset = currentOffset().coerceIn(0, limit)
-        val ideal = height / 2f
+        val ideal = viewport / 2f
         val edge = rowHeight / 2f
         // Let focus reach the actual first and last row without inserting blank rows.
         val ramp = (ideal - edge).coerceIn(0f, limit / 2f)
@@ -153,15 +162,17 @@ internal class TrackRail(context: Context, attrs: AttributeSet) : ListView(conte
         val center = centerFor(available)
         val portrait = focusAxis == null
         val top = if (portrait) 0 else (center - rowHeight / 2f).roundToInt().coerceAtLeast(0)
-        val bottom = if (portrait) 0 else (available - center - rowHeight / 2f).roundToInt().coerceAtLeast(0)
-        val changed = paddingTop != top || paddingBottom != bottom
+        val clearance = footerClearance + (12 * resources.displayMetrics.density).roundToInt()
+        val bottom = if (portrait) clearance
+            else maxOf(clearance, (available - center - rowHeight / 2f).roundToInt().coerceAtLeast(0))
+        val topChanged = paddingTop != top
         val position = focusedPosition
         val previousHeight = measuredHeight
-        if (changed) setPadding(paddingLeft, top, paddingRight, bottom)
+        if (topChanged || paddingBottom != bottom) setPadding(paddingLeft, top, paddingRight, bottom)
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
         // ListView recalculates its internal padding during measurement. Position the
         // requested row using the new center rather than the previous viewport's inset.
-        if (heroSizeChanged || changed || (!hasHero && portrait && previousHeight != measuredHeight)) {
+        if (heroSizeChanged || topChanged || (!hasHero && portrait && previousHeight != measuredHeight)) {
             heroSizeChanged = false
             restoreFocus(position)
         }
@@ -171,25 +182,6 @@ internal class TrackRail(context: Context, attrs: AttributeSet) : ListView(conte
         super.onLayout(changed, left, top, right, bottom)
         updateRows()
         publishHeroOffset()
-    }
-
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        super.onSizeChanged(w, h, oldw, oldh)
-        fade.shader = null
-    }
-
-    override fun dispatchDraw(canvas: Canvas) {
-        super.dispatchDraw(canvas)
-        if (canScrollVertically(1) && height > 0 && fadeHeight > 0) {
-            val surface = surfaceColor()
-            if (fade.shader == null || fadeColor != surface) {
-                fadeColor = surface
-                fade.shader = LinearGradient(0f, (height - fadeHeight).toFloat(), 0f, height.toFloat(),
-                    surface and 0x00ffffff, surface, Shader.TileMode.CLAMP)
-            }
-            canvas.drawRect(0f, (height - fadeHeight).coerceAtLeast(0).toFloat(),
-                width.toFloat(), height.toFloat(), fade)
-        }
     }
 
     private fun updateRows() {
@@ -215,7 +207,7 @@ internal class TrackRail(context: Context, attrs: AttributeSet) : ListView(conte
     private fun centerNearestTrack() {
         if (hasHero || scrollState != OnScrollListener.SCROLL_STATE_IDLE) return
         if (focusAxis == null) {
-            val distance = portraitOffset(focusedPosition, height) - currentOffset()
+            val distance = portraitOffset(focusedPosition, focusViewport(height)) - currentOffset()
             portraitTarget = focusedPosition
             if (distance != 0) {
                 if (animationsEnabled()) smoothScrollBy(distance, 170)

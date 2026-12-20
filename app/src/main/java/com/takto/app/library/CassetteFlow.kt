@@ -102,30 +102,13 @@ internal class CassetteFlow(context: Context, attrs: AttributeSet?) : View(conte
     val selectedIndex get() = focused
     private var filterChangedAt = 0L
     private var retainedVisibleKeys = emptySet<String>()
-    private var searchArtworkTop: Float? = null
-
-    fun setSearchArtworkTop(top: Float?) {
-        if (searchArtworkTop == top) return
-        searchArtworkTop = top
-        invalidate()
-        onCaseChanged()
-    }
-
-    private fun artworkCenterY(): Float {
-        val center = projection.centerY
-        val minimumTop = searchArtworkTop ?: return center
-        // Side cases scale down more than perspective can lift them. Reserve space for
-        // the full-size frame, including its backing, so the row stays steady during swipes.
-        val top = center - projection.size * .605f
-        return center + (minimumTop - top).coerceAtLeast(0f)
-    }
 
     fun focusedCaseBounds(): RectF? {
         if (selected == null || projection.size <= 0f) return null
         val halfWidth = projection.size / 2f
         val halfHeight = projection.size * .588f
         val centerX = width / 2f
-        val centerY = artworkCenterY()
+        val centerY = projection.centerY
         return RectF(centerX - halfWidth, centerY - halfHeight, centerX + halfWidth, centerY + halfHeight)
     }
 
@@ -425,7 +408,7 @@ internal class CassetteFlow(context: Context, attrs: AttributeSet?) : View(conte
         drawn = 0
         if (projection.size <= 0 || focused !in albums.indices) return
         if (overlayDrawing && active) onCaseChanged()
-        val centerY = artworkCenterY()
+        val centerY = projection.centerY
         val position = motion.position
         val fade = if (touching || motion.moving || filterChangedAt == 0L) 1f else
             ((SystemClock.uptimeMillis() - filterChangedAt) / 110f).coerceIn(0f, 1f)

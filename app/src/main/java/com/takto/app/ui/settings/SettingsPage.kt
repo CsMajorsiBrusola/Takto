@@ -1,0 +1,536 @@
+package com.takto.app.ui.settings
+
+import android.content.Context
+import android.content.Intent
+import android.content.res.ColorStateList
+import android.content.res.Configuration
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
+import android.net.Uri
+import android.os.Bundle
+import android.provider.Settings
+import android.view.Gravity
+import android.view.View
+import android.view.ViewConfiguration
+import android.view.ViewGroup
+import android.view.inputmethod.InputMethodManager
+import android.view.inputmethod.EditorInfo
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import androidx.core.view.isVisible
+import androidx.core.widget.doAfterTextChanged
+import androidx.media3.common.Player
+import com.takto.app.BuildConfig
+import com.takto.app.R
+import com.takto.app.playback.PlaybackConnection
+import com.takto.app.playback.PlaybackState
+import com.takto.app.ui.landscape.CassetteSettings
+import com.takto.app.ui.pillAnimationsEnabled
+import kotlin.math.roundToInt
+
+internal class SettingsPage(
+    context: Context,
+    private val appearance: View,
+    private val refresh: () -> Unit,
+    private val hasPermission: () -> Boolean,
+    private val browseFilters: () -> Unit,
+    private val playback: PlaybackConnection,
+    saved: Bundle?,
+) : FrameLayout(context) {
+    private enum class Page(val title: Int, val icon: Int) {
+        PLAYBACK(R.string.settings_playback, R.drawable.ic_player_next),
+        LOCAL(R.string.settings_local_music, R.drawable.ic_nav_library),
+        APPEARANCE(R.string.settings_appearance, R.drawable.ic_nav_settings),
+        CASSETTE(R.string.settings_cassette, R.drawable.ic_player_cassette),
+        PERFORMANCE(R.string.settings_performance, R.drawable.ic_library_refresh),
+        ABOUT(R.string.settings_about, R.drawable.song_action_info),
+        GUIDE(R.string.settings_getting_started, R.drawable.ic_nav_home),
+        PRIVACY(R.string.settings_privacy, R.drawable.song_action_info),
+        TERMS(R.string.settings_terms, R.drawable.song_action_info),
+        LICENSES(R.string.settings_licenses, R.drawable.song_action_info),
+    }
+
+    private data class Option(val page: Page, val title: Int, val anchor: Int)
+
+    private val groups = listOf(
+        R.string.settings_music to listOf(Page.PLAYBACK, Page.LOCAL),
+        R.string.settings_personalization to listOf(Page.APPEARANCE, Page.CASSETTE),
+        R.string.settings_system to listOf(Page.PERFORMANCE),
+        R.string.settings_legal to listOf(Page.ABOUT, Page.GUIDE, Page.PRIVACY, Page.TERMS, Page.LICENSES),
+    )
+    private val options = listOf(
+        Option(Page.PLAYBACK, R.string.settings_session, R.id.settings_session_row),
+        Option(Page.PLAYBACK, R.string.settings_shuffle, R.id.settings_shuffle_row),
+        Option(Page.PLAYBACK, R.string.settings_repeat, R.id.settings_repeat_row),
+        Option(Page.LOCAL, R.string.settings_refresh, R.id.settings_refresh_row),
+        Option(Page.LOCAL, R.string.settings_music_access, R.id.settings_music_access_row),
+        Option(Page.LOCAL, R.string.collection_filters, R.id.settings_filters_row),
+        Option(Page.APPEARANCE, R.string.library_appearance_carbon, R.id.background_carbon),
+        Option(Page.APPEARANCE, R.string.library_appearance_dominant, R.id.background_dominant),
+        Option(Page.APPEARANCE, R.string.library_appearance_gradient, R.id.background_gradient),
+        Option(Page.APPEARANCE, R.string.library_appearance_glow, R.id.background_glow),
+        Option(Page.APPEARANCE, R.string.library_appearance_intensity, R.id.background_intensity),
+        Option(Page.APPEARANCE, R.string.library_appearance_reset, R.id.restore_appearance),
+        Option(Page.CASSETTE, R.string.settings_cassette_artwork, R.id.settings_cassette_artwork_row),
+        Option(Page.CASSETTE, R.string.settings_cassette_graphite, R.id.settings_cassette_graphite_row),
+        Option(Page.CASSETTE, R.string.settings_cassette_champagne, R.id.settings_cassette_champagne_row),
+        Option(Page.CASSETTE, R.string.settings_cassette_ivory, R.id.settings_cassette_ivory_row),
+        Option(Page.CASSETTE, R.string.settings_cassette_custom, R.id.settings_cassette_custom_row),
+    )
+    private val ivory = context.getColor(R.color.takto_portrait_primary)
+    private val champagne = context.getColor(R.color.player_champagne)
+    private val groupColor = context.getColor(R.color.player_graphite)
+    private var page = Page.entries.firstOrNull { it.name == saved?.getString("settings.page") }
+    private var query = saved?.getString("settings.query").orEmpty()
+    private var rootPosition = saved?.getInt("settings.rootPosition") ?: 0
+    private var clearance = 0
+    private var keyboardOverlap = 0
+    private var scroll: ScrollView? = null
+    private var permissionStatus: TextView? = null
+    private var shuffleStatus: TextView? = null
+    private var repeatStatus: TextView? = null
+    private var results: LinearLayout? = null
+    private var screen: LinearLayout? = null
+    private var widthForLayout = 0
+    private val landscape get() = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+
+    init {
+        isFocusableInTouchMode = true
+        rebuild()
+        scrollTo(saved?.getInt("settings.position") ?: 0)
+    }
+
+    fun show(visible: Boolean) {
+        if (!visible && isVisible) hideKeyboard()
+        isVisible = visible
+        if (visible) refreshPermission()
+    }
+
+    fun back(): Boolean {
+        if (page == null && query.isEmpty()) return false
+        hideKeyboard()
+        if (page == null) {
+            query = ""
+            rootPosition = 0
+        } else {
+            page = null
+        }
+        rebuild(animate = true)
+        scrollTo(rootPosition)
+        return true
+    }
+
+    fun save(out: Bundle) {
+        out.putString("settings.page", page?.name)
+        out.putString("settings.query", query)
+        out.putInt("settings.position", scroll?.scrollY ?: 0)
+        out.putInt("settings.rootPosition", rootPosition)
+    }
+
+    fun refreshPermission() {
+        permissionStatus?.setText(if (hasPermission()) R.string.settings_music_allowed else R.string.settings_music_denied)
+    }
+
+    fun renderPlayback(state: PlaybackState) {
+        shuffleStatus?.setText(if (state.shuffleEnabled) R.string.settings_on else R.string.settings_off)
+        repeatStatus?.setText(when (state.repeatMode) {
+            Player.REPEAT_MODE_ONE -> R.string.settings_repeat_one
+            Player.REPEAT_MODE_ALL -> R.string.settings_repeat_all
+            else -> R.string.settings_off
+        })
+        updatePlaybackRow(R.id.settings_shuffle_row, state.canShuffle)
+        updatePlaybackRow(R.id.settings_repeat_row, state.canRepeat)
+    }
+
+    private fun updatePlaybackRow(id: Int, enabled: Boolean) {
+        findViewById<View>(id)?.apply {
+            isEnabled = enabled
+            alpha = if (enabled) 1f else 0.55f
+        }
+    }
+
+    fun setFooterClearance(pixels: Int) {
+        if (clearance == pixels) return
+        clearance = pixels
+        applyBottomPadding()
+    }
+
+    fun setKeyboardOverlap(pixels: Int) {
+        if (keyboardOverlap == pixels) return
+        keyboardOverlap = pixels
+        applyBottomPadding()
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        val oldWide = widthForLayout >= dp(640)
+        widthForLayout = w
+        if ((w >= dp(640)) != oldWide) {
+            if (page == null) drawResults()
+        }
+        screen?.post { applyContentWidth() }
+    }
+
+    private fun open(destination: Page, anchor: Int = 0) {
+        rootPosition = scroll?.scrollY ?: 0
+        hideKeyboard()
+        page = destination
+        rebuild(animate = true)
+        if (anchor != 0) {
+            scroll?.findViewById<View>(anchor)?.let { target ->
+                target.post {
+                    target.requestRectangleOnScreen(android.graphics.Rect(0, 0, target.width, target.height), false)
+                }
+            }
+        }
+    }
+
+    private fun rebuild(animate: Boolean = false) {
+        (appearance.parent as? ViewGroup)?.removeView(appearance)
+        removeAllViews()
+        permissionStatus = null
+        shuffleStatus = null
+        repeatStatus = null
+        results = null
+        val frame = column()
+        screen = frame
+        addView(frame, LayoutParams(-1, -1))
+        val selected = page
+        val title = LinearLayout(context).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(4), dp(16), dp(4))
+        }
+        if (selected != null) {
+            title.addView(icon(R.drawable.ic_library_track_back).apply {
+                setPadding(dp(12), dp(12), dp(12), dp(12))
+                contentDescription = context.getString(R.string.settings_back)
+                importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
+                background = ripple()
+                isFocusable = true
+                setOnClickListener { back() }
+            }, LinearLayout.LayoutParams(dp(48), dp(48)))
+        }
+        val legalPage = selected == Page.PRIVACY || selected == Page.TERMS
+        title.addView(label(selected?.title ?: R.string.nav_settings, if (legalPage) 20f else 28f).apply {
+            typeface = if (legalPage) android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+                else android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
+            if (android.os.Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        frame.addView(title)
+
+        if (selected == null) frame.addView(searchField(), LinearLayout.LayoutParams(-1, -2).apply {
+            setMargins(dp(16), dp(4), dp(16), dp(12))
+        })
+
+        val scroller = if (selected == Page.APPEARANCE) appearance as ScrollView else ScrollView(context)
+        scroll = scroller
+        scroller.isFillViewport = true
+        scroller.isSmoothScrollingEnabled = true
+        scroller.isVerticalScrollBarEnabled = false
+        scroller.clipToPadding = false
+        frame.addView(scroller, LinearLayout.LayoutParams(-1, 0, 1f))
+        if (selected != Page.APPEARANCE) {
+            frame.addView(appearance, LinearLayout.LayoutParams(0, 0))
+            appearance.isVisible = false
+            val content = column().apply {
+                setPadding(
+                    if (selected == Page.PRIVACY || selected == Page.TERMS) 0 else dp(16),
+                    dp(4),
+                    if (selected == Page.PRIVACY || selected == Page.TERMS) 0 else dp(16),
+                    0,
+                )
+            }
+            scroller.addView(content, FrameLayout.LayoutParams(-1, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+            if (selected == Page.PRIVACY || selected == Page.TERMS) {
+                content.addView(legalDocument(
+                    if (selected == Page.PRIVACY) R.raw.privacy_policy else R.raw.terms_and_conditions,
+                ))
+            } else when (selected) {
+                null -> {
+                    results = content
+                    drawResults()
+                }
+                Page.CASSETTE -> content.addView(CassetteSettings(context))
+                else -> fillSubpage(content, selected)
+            }
+        } else {
+            appearance.isVisible = true
+        }
+        applyContentWidth()
+        applyBottomPadding()
+        refreshPermission()
+        renderPlayback(playback.state.value)
+        if (animate && pillAnimationsEnabled()) {
+            frame.alpha = 0f
+            frame.translationY = dp(6).toFloat()
+            frame.animate().alpha(1f).translationY(0f)
+                .setDuration(ViewConfiguration.getTapTimeout().toLong() + 90).start()
+        }
+    }
+
+    private fun searchField(): View = LinearLayout(context).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        background = rounded(groupColor)
+        setPadding(dp(12), 0, dp(10), 0)
+        addView(icon(R.drawable.ic_nav_search), LinearLayout.LayoutParams(dp(20), dp(20)))
+        addView(EditText(context).apply {
+            setSingleLine()
+            setTextColor(ivory)
+            setHintTextColor(champagne)
+            setTextSize(14f)
+            setHint(R.string.settings_search_hint)
+            background = null
+            imeOptions = EditorInfo.IME_ACTION_SEARCH or EditorInfo.IME_FLAG_NO_EXTRACT_UI or
+                EditorInfo.IME_FLAG_NO_FULLSCREEN
+            minHeight = dp(48)
+            setPadding(dp(8), dp(4), dp(4), dp(4))
+            setText(query)
+            setSelection(length())
+            doAfterTextChanged {
+                query = it.toString()
+                drawResults()
+                scroll?.scrollTo(0, 0)
+            }
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+    }
+
+    private fun drawResults() {
+        val content = results ?: return
+        content.removeAllViews()
+        val words = query.trim().split(Regex("\\s+")).filter(String::isNotEmpty)
+        if (words.isNotEmpty()) {
+            fun matches(text: String) = words.all { text.contains(it, ignoreCase = true) }
+            val pages = Page.entries.filter { matches(context.getString(it.title)) }
+            val matching = options.filter {
+                matches(context.getString(it.title)) ||
+                    (it.page !in pages && matches("${context.getString(it.page.title)} ${context.getString(it.title)}"))
+            }
+            if (pages.isEmpty() && matching.isEmpty()) {
+                content.addView(label(R.string.settings_no_results, 14f))
+                return
+            }
+            content.addView(card().apply {
+                pages.forEach { append(row(it.title, it.icon) { open(it) }) }
+                matching.forEach { option ->
+                    append(row(option.title, option.page.icon, subtitle = option.page.title) {
+                        open(option.page, option.anchor)
+                    })
+                }
+            })
+        } else if (landscape && width >= dp(640)) {
+            val columns = LinearLayout(context)
+            val left = column()
+            val right = column()
+            columns.addView(left, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(12) })
+            columns.addView(right, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(12) })
+            groups.forEachIndexed { index, (heading, entries) ->
+                group(if (index < 2) left else right, heading, entries)
+            }
+            content.addView(columns)
+        } else {
+            groups.forEach { (heading, pages) -> group(content, heading, pages) }
+        }
+    }
+
+    private fun group(host: LinearLayout, heading: Int, entries: List<Page>) {
+        host.addView(label(heading, 12f, champagne).apply {
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            letterSpacing = .08f
+            setPadding(dp(4), 0, 0, dp(8))
+            if (android.os.Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
+        })
+        host.addView(card().apply {
+            entries.forEach { entry ->
+                append(row(entry.title, entry.icon) { open(entry) }.apply {
+                    if (entry == Page.APPEARANCE) id = R.id.settings_open_appearance
+                })
+            }
+        }, LinearLayout.LayoutParams(-1, -2).apply {
+            bottomMargin = dp(24)
+            marginStart = dp(4)
+            marginEnd = dp(4)
+        })
+    }
+
+    private fun fillSubpage(host: LinearLayout, selected: Page) {
+        host.addView(card().apply {
+            when (selected) {
+                Page.PLAYBACK -> {
+                    append(note(R.string.settings_session, R.string.settings_session_summary).apply { id = R.id.settings_session_row })
+                    append(row(R.string.settings_shuffle, R.drawable.ic_player_shuffle,
+                        subtitle = R.string.settings_off, onSubtitle = { shuffleStatus = it },
+                        action = playback::toggleShuffle).apply { id = R.id.settings_shuffle_row })
+                    append(row(R.string.settings_repeat, R.drawable.ic_player_repeat,
+                        subtitle = R.string.settings_off, onSubtitle = { repeatStatus = it },
+                        action = playback::cycleRepeat).apply { id = R.id.settings_repeat_row })
+                }
+                Page.LOCAL -> {
+                    append(row(R.string.settings_refresh, R.drawable.ic_library_refresh, action = refresh).apply { id = R.id.settings_refresh_row })
+                    append(row(R.string.settings_music_access, R.drawable.ic_nav_library,
+                        subtitle = R.string.settings_music_denied, onSubtitle = { permissionStatus = it }) {
+                        context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
+                    }.apply { id = R.id.settings_music_access_row })
+                    append(row(R.string.collection_filters, R.drawable.ic_nav_settings, action = browseFilters).apply { id = R.id.settings_filters_row })
+                }
+                Page.PERFORMANCE -> append(note(R.string.settings_performance_summary))
+                Page.ABOUT -> {
+                    append(note(R.string.settings_brand, R.string.settings_tagline))
+                    append(label(0, 12f, champagne).apply {
+                        text = context.getString(R.string.settings_version, BuildConfig.VERSION_NAME)
+                        setPadding(dp(12), dp(10), dp(12), dp(10))
+                    })
+                }
+                Page.GUIDE -> {
+                    append(note(R.string.settings_guide_library))
+                    append(note(R.string.settings_guide_play))
+                    append(note(R.string.settings_guide_search))
+                }
+                Page.PRIVACY, Page.TERMS -> Unit
+                Page.LICENSES -> {
+                    append(note(R.string.settings_apache, R.string.settings_dependency_names))
+                    append(label(0, 12f).apply {
+                        text = resources.openRawResource(R.raw.settings_apache_license)
+                            .bufferedReader().use { it.readText() }.trim()
+                        setPadding(dp(12), dp(12), dp(12), dp(12))
+                    })
+                }
+                Page.APPEARANCE, Page.CASSETTE -> Unit
+            }
+        })
+    }
+
+    private fun row(
+        title: Int,
+        drawable: Int,
+        subtitle: Int = 0,
+        onSubtitle: (TextView) -> Unit = {},
+        action: () -> Unit,
+    ): View = LinearLayout(context).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        minimumHeight = dp(48)
+        setPadding(dp(12), dp(6), dp(12), dp(6))
+        background = ripple()
+        isFocusable = true
+        setOnClickListener { action() }
+        addView(icon(drawable).apply {
+            background = rounded(0x18226E63)
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+        }, LinearLayout.LayoutParams(dp(28), dp(28)))
+        addView(column().apply {
+            addView(label(title, 14f))
+            if (subtitle != 0) addView(label(subtitle, 12f, champagne).also(onSubtitle))
+        }, LinearLayout.LayoutParams(0, -2, 1f).apply {
+            marginStart = dp(12)
+            marginEnd = dp(8)
+        })
+        addView(icon(R.drawable.ic_player_chevron).apply { rotation = -90f },
+            LinearLayout.LayoutParams(dp(16), dp(16)))
+    }
+
+    private fun note(title: Int, body: Int = 0) = column().apply {
+        setPadding(dp(16), dp(14), dp(16), dp(14))
+        addView(label(title, 14f).apply { setTypeface(typeface, android.graphics.Typeface.BOLD) })
+        if (body != 0) addView(label(body, 12f, champagne).apply {
+            setLineSpacing(dp(3).toFloat(), 1f)
+            setPadding(0, dp(4), 0, 0)
+        })
+    }
+
+    private fun legalDocument(resource: Int) = column().apply {
+        setPadding(dp(20), dp(4), dp(20), dp(20))
+        val markdown = resources.openRawResource(resource).bufferedReader().use { it.readText() }
+        markdown.lineSequence().forEach { line ->
+            val text = line.trim()
+            if (text.isEmpty() || text == "---" || text == "* * *") return@forEach
+            val heading = text.startsWith("##")
+            if (text.startsWith("# ") || text == "---" || text == "* * *") return@forEach
+            val content = text.trimStart('#').trim().removePrefix("- ")
+                .replace("**", "").replace("*", "")
+            if (heading && childCount > 0) {
+                addView(View(context).apply {
+                    setBackgroundColor(0x44B5A484)
+                }, LinearLayout.LayoutParams(-1, dp(1)).apply {
+                    topMargin = dp(16)
+                })
+            }
+            addView(TextView(context).apply {
+                this.text = content
+                textSize = if (heading) 15f else 14f
+                setTextColor(if (heading) champagne else ivory)
+                if (heading) {
+                    typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+                    setPadding(0, dp(8), 0, dp(8))
+                } else {
+                    setLineHeight((22 * resources.displayMetrics.scaledDensity).roundToInt())
+                    setPadding(0, dp(0), 0, dp(12))
+                }
+            })
+        }
+    }
+
+    private fun label(title: Int, size: Float, color: Int = ivory) = TextView(context).apply {
+        if (title != 0) setText(title)
+        textSize = size
+        setTextColor(color)
+    }
+
+    private fun icon(drawable: Int) = ImageView(context).apply {
+        setImageResource(drawable)
+        imageTintList = ColorStateList.valueOf(champagne)
+        scaleType = ImageView.ScaleType.FIT_CENTER
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+
+    private fun card() = column().apply {
+        background = rounded(0xFF202020.toInt())
+        clipToOutline = true
+    }
+
+    private fun LinearLayout.append(row: View) {
+        if (childCount != 0) addView(View(context).apply {
+            setBackgroundColor(0x33B5A484)
+        }, LinearLayout.LayoutParams(-1, dp(1)).apply { marginStart = dp(44) })
+        addView(row)
+    }
+
+    private fun applyBottomPadding() {
+        val bottom = dp(16) + maxOf(clearance, if (page == null) keyboardOverlap else 0)
+        scroll?.let { it.setPadding(0, it.paddingTop, 0, bottom) }
+    }
+
+    private fun applyContentWidth() {
+        val maxWidth = dp(if (landscape && (page == null || page == Page.APPEARANCE)) 940 else 580)
+        val wanted = widthForLayout.takeIf { it > maxWidth }?.let { maxWidth } ?: -1
+        val gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+        screen?.let { frame ->
+            val params = frame.layoutParams as LayoutParams
+            if (params.width != wanted || params.gravity != gravity) {
+                frame.layoutParams = LayoutParams(wanted, -1, gravity)
+            }
+        }
+    }
+
+    private fun scrollTo(position: Int) {
+        scroll?.let { target -> target.post { target.scrollTo(0, position) } }
+    }
+
+    private fun hideKeyboard() {
+        context.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(windowToken, 0)
+        requestFocus()
+    }
+
+    private fun rounded(color: Int) = GradientDrawable().apply {
+        cornerRadius = dp(16).toFloat()
+        setColor(color)
+    }
+
+    private fun ripple() = RippleDrawable(ColorStateList.valueOf(0x33B5A484), null, rounded(-1))
+
+    private fun column() = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
+}

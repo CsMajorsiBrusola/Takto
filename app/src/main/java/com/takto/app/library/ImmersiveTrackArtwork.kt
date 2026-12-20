@@ -1,6 +1,7 @@
 package com.takto.app.library
 
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -19,7 +20,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-/** Draws a single cropped cover and scrims into the shared track picker surface. */
+/** Composites the scrolling header artwork over the track picker's solid surface. */
 internal class ImmersiveTrackArtwork(context: Context, attrs: AttributeSet) : View(context, attrs) {
     private val carbon = context.getColor(R.color.takto_portrait_surface)
     var surfaceColor = carbon
@@ -130,15 +131,14 @@ internal class ImmersiveTrackArtwork(context: Context, attrs: AttributeSet) : Vi
         super.onDetachedFromWindow()
     }
 
-    private fun areaWidth() = insetLeftPx + if (wide) (heroRight + width * .17f).coerceAtMost(width.toFloat())
+    private fun areaWidth() = insetLeftPx + if (wide) heroRight.coerceIn(0, width).toFloat()
         else width.toFloat() + insetRightPx
 
-    private fun areaHeight() = insetTopPx + if (wide) height.toFloat()
-        else (heroBottom + width * .16f).coerceIn(0f, height.toFloat())
+    private fun areaHeight() = insetTopPx + heroBottom.toFloat().coerceIn(0f, height.toFloat())
 
     private fun load() {
         val current = binding ?: return
-        if (width <= 0 || height <= 0 || (if (wide) heroRight else heroBottom) <= 0) return
+        if (width <= 0 || height <= 0 || heroBottom <= 0 || (wide && heroRight <= 0)) return
         val size = current.loader.bucket(maxOf(areaWidth(), areaHeight()).toInt().coerceAtMost(1152))
         if (requestedSize == size) return
         requestedSize = size
@@ -171,7 +171,7 @@ internal class ImmersiveTrackArtwork(context: Context, attrs: AttributeSet) : Vi
 
     private fun darkSurface(appearance: LibraryAppearance, palette: ArtworkPalette?): Int {
         val hue = when (appearance.style) {
-            LibraryBackgroundStyle.CARBON -> null
+            LibraryBackgroundStyle.CARBON -> palette?.muted
             LibraryBackgroundStyle.DOMINANT_COLOR -> palette?.dominant
             LibraryBackgroundStyle.GRADIENT, LibraryBackgroundStyle.AMBIENT_GLOW -> palette?.muted
         } ?: return carbon
@@ -198,22 +198,32 @@ internal class ImmersiveTrackArtwork(context: Context, attrs: AttributeSet) : Vi
         val h = areaHeight()
         val image = bitmap
         if (image != null && w > 0 && h > 0) {
-            val scale = maxOf(w / image.width, h / image.height)
+            val landscape = wide && resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+            val left = if (landscape) insetLeftPx.toFloat() else 0f
+            val top = if (landscape) insetTopPx.toFloat() else 0f
+            val widthScale = (w - left) / image.width
+            val heightScale = (h - top) / image.height
+            val scale = if (wide) minOf(widthScale, heightScale) else maxOf(widthScale, heightScale)
             val imageWidth = image.width * scale
             val imageHeight = image.height * scale
-            val x = (w - imageWidth) / 2
-            val y = (h - imageHeight) / 2
+            val x = left + (w - left - imageWidth) / 2
+            val y = top + (h - top - imageHeight) / 2
             destination.set(x, y, x + imageWidth, y + imageHeight)
             val shadeAlpha = (24 + brightness * 115).toInt()
-            vertical = LinearGradient(0f, 0f, 0f, h, intArrayOf(
+            // Keep the last part of the image exactly the same color as the track surface.
+            val transparentSurface = ColorUtils.setAlphaComponent(surfaceColor, 0)
+            vertical = if (wide) LinearGradient(0f, destination.top, 0f, destination.bottom, intArrayOf(
+                surfaceColor, transparentSurface, transparentSurface, surfaceColor,
+            ), floatArrayOf(0f, .05f, .90f, 1f), Shader.TileMode.CLAMP)
+            else LinearGradient(0f, 0f, 0f, h, intArrayOf(
                 ColorUtils.setAlphaComponent(surfaceColor, shadeAlpha + 32),
                 ColorUtils.setAlphaComponent(surfaceColor, shadeAlpha),
                 ColorUtils.setAlphaComponent(surfaceColor, shadeAlpha),
                 surfaceColor,
-            ), floatArrayOf(0f, .22f, .60f, .96f), Shader.TileMode.CLAMP)
-            horizontal = if (wide) LinearGradient(0f, 0f, w, 0f,
-                intArrayOf(ColorUtils.setAlphaComponent(surfaceColor, 0), surfaceColor),
-                floatArrayOf(.60f, .96f), Shader.TileMode.CLAMP) else null
+            ), floatArrayOf(0f, .22f, .53f, .94f), Shader.TileMode.CLAMP)
+            horizontal = if (wide) LinearGradient(destination.left, 0f, destination.right, 0f,
+                intArrayOf(surfaceColor, transparentSurface, transparentSurface, surfaceColor),
+                floatArrayOf(0f, .05f, .95f, 1f), Shader.TileMode.CLAMP) else null
         }
         redraw()
     }
@@ -232,9 +242,10 @@ internal class ImmersiveTrackArtwork(context: Context, attrs: AttributeSet) : Vi
         val image = bitmap ?: return
         val w = areaWidth()
         val h = areaHeight()
+        if (w <= 0 || h <= scrollOffsetPx) return
         canvas.withSave {
             translate(-insetLeftPx.toFloat(), -insetTopPx.toFloat())
-            if (!wide) translate(0f, -scrollOffsetPx.toFloat())
+            translate(0f, -scrollOffsetPx.toFloat())
             withSave {
                 clipRect(0f, 0f, w, h)
                 val scale = .91f + .09f * progress

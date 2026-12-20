@@ -103,6 +103,7 @@ class LibraryAppearanceInstrumentationTest {
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                 scenario.onActivity { activity ->
                     activity.findViewById<View>(R.id.nav_settings).performClick()
+                    activity.findViewById<View>(R.id.settings_open_appearance).performClick()
                     val panel = LibraryAppearanceBinding.bind(activity.findViewById(R.id.appearance_settings))
                     assertTrue(panel.root.isShown)
                     assertFalse(panel.backgroundIntensity.isEnabled)
