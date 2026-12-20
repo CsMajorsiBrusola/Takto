@@ -9,22 +9,192 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.View.MeasureSpec
 import android.view.ViewGroup
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.ListView
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import com.takto.app.databinding.ScreenLibraryBinding
 import com.takto.app.ui.MetadataTextView
 import com.takto.app.library.Album
+import com.takto.app.library.CollectionPresenter
 import com.takto.app.library.GlobalSearchPage
 import com.takto.app.library.LibraryBrowseList
+import com.takto.app.library.LibraryViewModel
 import com.takto.app.library.SearchGroups
+import com.takto.app.playback.LocalArtwork
+import com.takto.app.playback.PlaybackConnection
+import com.takto.app.ui.settings.SettingsPage
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import org.junit.Assert.*
 import org.junit.Test
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
 class NavigationTest {
+    @Test fun searchResultsScrollBehindFooterAndClearTheLargerOfFooterOrKeyboard() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                for ((width, height) in listOf(390 to 700, 840 to 320)) {
+                    val configuration = Configuration(activity.resources.configuration).apply {
+                        orientation = if (width > height) Configuration.ORIENTATION_LANDSCAPE
+                            else Configuration.ORIENTATION_PORTRAIT
+                        screenWidthDp = width
+                        screenHeightDp = height
+                    }
+                    val context = ContextThemeWrapper(
+                        activity.createConfigurationContext(configuration), R.style.Theme_Takto,
+                    )
+                    fun dp(value: Int) = (value * context.resources.displayMetrics.density).roundToInt()
+                    val scope = CoroutineScope(Dispatchers.Main)
+                    val ui = ScreenLibraryBinding.inflate(LayoutInflater.from(context))
+                    val presenter = CollectionPresenter(
+                        ui, ViewModelProvider(activity)[LibraryViewModel::class.java],
+                        PlaybackConnection(context), LocalArtwork(context), scope,
+                        WindowCompat.getInsetsController(activity.window, activity.window.decorView),
+                        refresh = {}, showPlayer = {}, onBrowseSearchVisibilityChanged = {}, saved = null,
+                    )
+                    try {
+                        val host = ui.root
+                        val footer = ui.footer
+                        fun measure() {
+                            host.measure(MeasureSpec.makeMeasureSpec(dp(width), MeasureSpec.EXACTLY),
+                                MeasureSpec.makeMeasureSpec(dp(height), MeasureSpec.EXACTLY))
+                            host.layout(0, 0, dp(width), dp(height))
+                        }
+                        measure()
+                        val homeFooter = Rect(footer.left, footer.top, footer.right, footer.bottom)
+                        ui.navSearch.performClick()
+                        val page = host.findViewById<GlobalSearchPage>(R.id.global_search)
+                        val albums = List(24) { Album("search-$it", "Album $it", "Artist", false, emptyList()) }
+                        page.display(SearchGroups(albums, emptyList(), emptyList(), emptyList()))
+                        val results = page.findViewById<ListView>(R.id.global_collections)
+                        for (keyboard in listOf(0, 30, 120)) {
+                            presenter.onImeInsets(dp(keyboard))
+                            measure()
+                            assertEquals(homeFooter, Rect(footer.left, footer.top, footer.right, footer.bottom))
+                            assertEquals(footer.bottom, page.bottom)
+                            assertFalse(results.clipToPadding)
+                            assertEquals(dp(maxOf(56, keyboard)) + dp(12), results.paddingBottom)
+                            repeat(60) { results.scrollListBy(dp(45)) }
+                            assertEquals(results.count - 1, results.lastVisiblePosition)
+                            val last = results.getChildAt(results.childCount - 1)
+                            val bounds = Rect(0, 0, last.width, last.height)
+                            host.offsetDescendantRectToMyCoords(last, bounds)
+                            assertTrue(bounds.bottom <= footer.bottom - dp(maxOf(56, keyboard)))
+                        }
+                    } finally {
+                        presenter.dispose()
+                        scope.cancel()
+                    }
+                }
+            }
+        }
+    }
+
+    @Test fun landscapeHomeSettingsAndSearchShareExpandedMiniPlayerGeometry() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val configuration = Configuration(activity.resources.configuration).apply {
+                    orientation = Configuration.ORIENTATION_LANDSCAPE
+                    screenWidthDp = 840
+                    screenHeightDp = 320
+                }
+                val context = ContextThemeWrapper(activity.createConfigurationContext(configuration), R.style.Theme_Takto)
+                val ui = ScreenLibraryBinding.inflate(LayoutInflater.from(context))
+                val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+                val presenter = CollectionPresenter(
+                    ui, ViewModelProvider(activity)[LibraryViewModel::class.java],
+                    PlaybackConnection(context), LocalArtwork(context), scope,
+                    WindowCompat.getInsetsController(activity.window, activity.window.decorView),
+                    refresh = {}, showPlayer = {}, onBrowseSearchVisibilityChanged = {}, saved = null,
+                )
+                try {
+                    val density = context.resources.displayMetrics.density
+                    fun dp(value: Int) = (value * density).roundToInt()
+                    fun measure() {
+                        val width = dp(840)
+                        val height = dp(320)
+                        ui.root.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
+                            MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY))
+                        ui.root.layout(0, 0, width, height)
+                    }
+                    fun bounds(view: View) = Rect(view.left, view.top, view.right, view.bottom)
+
+                    ui.footer.showTrack(true)
+                    assertTrue(ui.navHome.isSelected)
+                    measure()
+                    val expandedMini = bounds(ui.mini)
+                    val navigation = bounds(ui.navigation)
+                    assertEquals(dp(56), expandedMini.height())
+                    assertEquals(dp(56), navigation.height())
+                    assertEquals(dp(268), navigation.width())
+                    assertTrue(expandedMini.width() > navigation.width())
+                    assertEquals(0, ui.info.width)
+                    for (destination in listOf(ui.navSettings, ui.navSearch)) {
+                        destination.performClick()
+                        assertTrue(destination.isSelected)
+                        measure()
+                        assertEquals(expandedMini, bounds(ui.mini))
+                        assertEquals(navigation, bounds(ui.navigation))
+                        assertEquals(0, ui.info.width)
+                    }
+                    ui.navLibrary.performClick()
+                    measure()
+                    assertEquals(navigation, bounds(ui.navigation))
+                    assertEquals(ui.navigation.width, ui.mini.width)
+                    assertTrue(ui.info.width > 0)
+                } finally {
+                    presenter.dispose()
+                    scope.cancel()
+                }
+            }
+        }
+    }
+
+    @Test fun landscapeSettingsLaysOutBothColumnsOnFirstPass() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.runOnMainSync {
+            val configuration = Configuration(instrumentation.targetContext.resources.configuration).apply {
+                orientation = Configuration.ORIENTATION_LANDSCAPE
+                screenWidthDp = 840
+                screenHeightDp = 320
+            }
+            val context = ContextThemeWrapper(
+                instrumentation.targetContext.createConfigurationContext(configuration), R.style.Theme_Takto,
+            )
+            val page = SettingsPage(context, ScrollView(context), {}, { true }, {},
+                PlaybackConnection(context), null)
+            val density = context.resources.displayMetrics.density
+            val width = (840 * density).roundToInt()
+            val height = (320 * density).roundToInt()
+            page.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY))
+            page.layout(0, 0, width, height)
+
+            fun labelBounds(resource: Int): Rect {
+                val text = context.getString(resource)
+                val matches = ArrayList<View>()
+                page.findViewsWithText(matches, text, View.FIND_VIEWS_WITH_TEXT)
+                val label = matches.filterIsInstance<TextView>().single { it.text.toString() == text }
+                assertTrue("Settings label must be laid out during the first pass", label.width > 0 && label.height > 0)
+                return Rect(0, 0, label.width, label.height).also { page.offsetDescendantRectToMyCoords(label, it) }
+            }
+            val music = labelBounds(R.string.settings_music)
+            val system = labelBounds(R.string.settings_system)
+            assertEquals(music.top, system.top)
+            assertTrue(music.left < system.left)
+            assertTrue(labelBounds(R.string.personalization_name).top < height)
+        }
+    }
+
     @Test fun categorySelectionSurvivesNavigationAndRecreation() {
         fun selectedPlaylist(ui: ScreenLibraryBinding): String? {
             val list = (0 until ui.coverGroup.childCount)
@@ -55,6 +225,7 @@ class NavigationTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 val ui = ScreenLibraryBinding.bind(activity.findViewById(R.id.library_screen))
+                ui.navLibrary.performClick()
                 assertTrue(ui.categoryAll.isSelected)
                 ui.categoryAlbums.performClick()
                 assertTrue(ui.categoryAlbums.isSelected)
@@ -82,6 +253,10 @@ class NavigationTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             lateinit var original: String
             lateinit var start: Rect
+            scenario.onActivity { activity ->
+                activity.findViewById<View>(R.id.nav_library).performClick()
+            }
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
             scenario.onActivity { activity ->
                 val ui = ScreenLibraryBinding.bind(activity.findViewById(R.id.library_screen))
                 original = ui.sortToggle.contentDescription.toString()
@@ -247,7 +422,6 @@ class NavigationTest {
                 assertTrue(ui.flow.height > 0)
                 if (w < h) assertTrue(ui.info.bottom <= ui.browse.height)
                 assertTrue(ui.browse.bottom <= ui.footer.top)
-                assertEquals(ui.filter.width, ui.find.width)
                 assertTrue(ui.toggle.width >= dp(48))
                 val tabs = listOf(ui.navHome, ui.navLibrary, ui.navSearch, ui.navSettings)
                 assertEquals(4, ui.navigation.childCount)
@@ -292,6 +466,7 @@ class NavigationTest {
             lateinit var ui: ScreenLibraryBinding
             scenario.onActivity { activity ->
                 ui = ScreenLibraryBinding.bind(activity.findViewById(R.id.library_screen))
+                ui.navLibrary.performClick()
             }
             val baselineDeadline = SystemClock.elapsedRealtime() + 4000
             var previousBounds: Rect? = null
@@ -301,7 +476,7 @@ class NavigationTest {
                 scenario.onActivity {
                     val nav = ui.navigation
                     val insets = ViewCompat.getRootWindowInsets(ui.root)
-                    val ready = nav.isLaidOut && nav.width > 0 && nav.height > 0 &&
+                    val ready = nav.indicatorPosition == 1f && nav.isLaidOut && nav.width > 0 && nav.height > 0 &&
                         !ui.root.isLayoutRequested && insets != null &&
                         !insets.isVisible(WindowInsetsCompat.Type.ime())
                     val bounds = if (ready) Rect(nav.left, nav.top, nav.right, nav.bottom) else null
@@ -379,12 +554,10 @@ class NavigationTest {
         }
     }
 
-    @Test fun searchQueriesAreIndependentAcrossDestinationsAndRecreation() {
+    @Test fun globalSearchQuerySurvivesDestinationsAndRecreation() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 val ui = ScreenLibraryBinding.bind(activity.findViewById(R.id.library_screen))
-                ui.find.performClick()
-                ui.searchPill.query.setText("library only")
                 ui.navSearch.performClick()
                 assertTrue(ui.navSearch.isSelected)
                 assertFalse(ui.browse.isShown)
@@ -398,8 +571,7 @@ class NavigationTest {
                 val field = activity.findViewById<android.widget.EditText>(R.id.global_query)
                 assertEquals("page only", field.text.toString())
                 ui.navLibrary.performClick()
-                assertTrue(ui.searchBar.isShown)
-                assertEquals("library only", ui.searchPill.query.text.toString())
+                assertTrue(ui.browse.isShown)
                 ui.navSearch.performClick()
                 assertEquals("page only", field.text.toString())
                 activity.findViewById<View>(R.id.global_clear).performClick()
@@ -414,6 +586,8 @@ class NavigationTest {
             lateinit var short: MetadataTextView
             scenario.onActivity { activity ->
                 val ui = ScreenLibraryBinding.bind(activity.findViewById(R.id.library_screen))
+                assertTrue(ui.navHome.isSelected)
+                ui.navLibrary.performClick()
                 assertTrue(ui.navLibrary.isSelected)
                 val selected = ui.flow.selected
                 ui.navHome.performClick()

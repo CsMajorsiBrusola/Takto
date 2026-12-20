@@ -1,0 +1,24 @@
+<resources>
+    <string name="home_wordmark">Takto.</string>
+    <string name="home_hello">Hello, %1$s.</string>
+    <string name="home_morning">Good morning, %1$s.</string>
+    <string name="home_afternoon">Good afternoon, %1$s.</string>
+    <string name="home_evening">Good evening, %1$s.</string>
+    <string name="home_late">Still up, %1$s?</string>
+    <string name="home_subtitle">Your music is waiting.</string>
+    <string name="home_now_playing">NOW PLAYING</string>
+    <string name="home_continue">CONTINUE LISTENING</string>
+    <string name="home_welcome">Welcome to Takto.</string>
+    <string name="home_open_library">Open Library</string>
+    <string name="home_recent">Recently played</string>
+    <string name="home_rediscover">Rediscover your collection</string>
+    <string name="home_rediscover_subtitle">Something you haven’t heard in a while.</string>
+    <string name="home_seek">Playback position</string>
+    <string name="home_play">Play</string>
+    <string name="home_pause">Pause</string>
+    <string name="home_sample_rate">%1$s kHz</string>
+    <string name="home_bit_depth">%1$d-bit</string>
+    <string name="home_recently_added">Recently Added</string>
+    <string name="home_see_all">See all</string>
+    <string name="home_track_actions">More options for %1$s</string>
+</resources>

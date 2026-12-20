@@ -31,6 +31,7 @@ internal data class LibraryState(
     val hasError: Boolean = false,
     val browse: LibraryBrowseState = LibraryBrowseState(),
     val likedSongUris: Set<String> = emptySet(),
+    val fullAlbumIndex: AlbumIndex? = null,
 ) {
     val browseStatus: LibraryBrowseStatus
         get() = when {
@@ -72,6 +73,7 @@ internal class LibraryViewModel(application: Application) : AndroidViewModel(app
     private val library = (application as TaktoApplication).libraryRepository
     suspend fun cachedMetadata(track: Track) = library.cachedMetadata(track)
     private val browsePreferences = application.getSharedPreferences("library_browse", 0)
+    val homeCollectionSelector = HomeCollectionSelector(application.getSharedPreferences("takto_home", 0))
     private val likes = application.getSharedPreferences("library_song_likes", 0)
     private val mutableState = MutableStateFlow(LibraryState(
         browse = LibraryBrowseState(readBrowseOptions()),
@@ -287,7 +289,9 @@ internal class LibraryViewModel(application: Application) : AndroidViewModel(app
             albumIndex = albums
             indexedTracks = tracks
             browseIndex = index
-            mutableState.update { it.copy(browse = result.first, albums = result.second) }
+            mutableState.update {
+                it.copy(browse = result.first, albums = result.second, fullAlbumIndex = albums)
+            }
         }
     }
 

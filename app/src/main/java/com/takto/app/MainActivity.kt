@@ -29,6 +29,7 @@ import com.takto.app.library.CollectionPresenter
 import com.takto.app.library.LibraryViewModel
 import com.takto.app.playback.PlaybackConnection
 import com.takto.app.playback.PlayerViewModel
+import com.takto.app.ui.personalization.PreferredName
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -157,6 +158,9 @@ class MainActivity : AppCompatActivity() {
                         }
                 }
             }
+        }
+        if (!showingPlayer.value && BuildConfig.BUILD_TYPE != "instrumentation") {
+            PreferredName(this).showOnFirstLaunch(this)
         }
     }
 

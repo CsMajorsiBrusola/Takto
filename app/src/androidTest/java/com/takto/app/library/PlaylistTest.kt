@@ -141,6 +141,7 @@ class PlaylistTest {
 
     private fun openCreation(activity: MainActivity) {
         val ui = ScreenLibraryBinding.bind(activity.findViewById(R.id.library_screen))
+        ui.navLibrary.performClick()
         val model = ViewModelProvider(activity)[LibraryViewModel::class.java]
         if (ui.categoryPlaylists.isSelected && ui.flow.selected?.creation != true) ui.categoryAlbums.performClick()
         if (!ui.categoryPlaylists.isSelected) model.savedPlaylistKey = "create:playlist"

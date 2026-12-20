@@ -19,15 +19,24 @@ import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
+import android.util.Log
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.takto.app.MainActivity
 import com.takto.app.TaktoApplication
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 class PlaybackService : MediaSessionService() {
     private lateinit var player: ExoPlayer
     private lateinit var session: MediaSession
     private lateinit var persistence: PlaybackSessionCoordinator
+    private lateinit var listeningHistory: ListeningHistoryRecorder
+    private val listeningScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     override fun onCreate() {
         super.onCreate()
@@ -49,9 +58,20 @@ class PlaybackService : MediaSessionService() {
                 .putExtra(MainActivity.EXTRA_SHOW_PLAYER, true),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        persistence = PlaybackSessionCoordinator(
-            this, player, (application as TaktoApplication).playbackSessionStore,
-        )
+        val app = application as TaktoApplication
+        persistence = PlaybackSessionCoordinator(this, player, app.playbackSessionStore)
+        listeningHistory = ListeningHistoryRecorder(player, listeningScope) { mediaId ->
+            val source = persistence.queueSource
+            val timestamp = System.currentTimeMillis()
+            historyWrites.launch {
+                try {
+                    app.listeningHistory.record(mediaId, source, timestamp)
+                } catch (exception: Exception) {
+                    if (exception is CancellationException) throw exception
+                    Log.w("ListeningHistory", "Could not store playback history", exception)
+                }
+            }
+        }
         session = MediaSession.Builder(this, player)
             .setSessionActivity(openApp)
             .setCallback(LocalMediaCallback())
@@ -61,6 +81,8 @@ class PlaybackService : MediaSessionService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession = session
 
     override fun onDestroy() {
+        listeningHistory.close()
+        listeningScope.cancel()
         persistence.close()
         session.release()
         player.release()
@@ -156,6 +178,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     companion object {
+        private val historyWrites = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         internal val SOURCE_COMMAND = SessionCommand("com.takto.app.PLAYBACK_SOURCE", Bundle.EMPTY)
         internal val RESTORE_COMMAND = SessionCommand("com.takto.app.RESTORE_PLAYBACK", Bundle.EMPTY)
         internal const val SOURCE_KEY = "source"

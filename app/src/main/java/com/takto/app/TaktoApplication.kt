@@ -22,13 +22,15 @@ class TaktoApplication : Application() {
             Room.inMemoryDatabaseBuilder(this, TaktoDatabase::class.java).build()
         } else {
             Room.databaseBuilder(this, TaktoDatabase::class.java, "takto-library.db")
-            .addMigrations(TaktoDatabase.MIGRATION_1_2, TaktoDatabase.MIGRATION_2_3, TaktoDatabase.MIGRATION_3_4)
+            .addMigrations(TaktoDatabase.MIGRATION_1_2, TaktoDatabase.MIGRATION_2_3,
+                TaktoDatabase.MIGRATION_3_4, TaktoDatabase.MIGRATION_4_5)
             .build()
         }
     }
 
     internal val playlistRepository by lazy { PlaylistRepository(this, database.playlistDao()) }
     internal val playbackSessionStore by lazy { PlaybackSessionStore(database) }
+    internal val listeningHistory by lazy { database.listeningHistoryDao() }
 
     internal val libraryRepository by lazy {
         val source = if (isInstrumentationBuild) {

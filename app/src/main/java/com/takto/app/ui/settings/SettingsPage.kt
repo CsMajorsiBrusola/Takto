@@ -1,6 +1,7 @@
 package com.takto.app.ui.settings
 
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.content.res.Configuration
@@ -9,6 +10,7 @@ import android.graphics.drawable.RippleDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewConfiguration
@@ -21,7 +23,9 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.isVisible
+import androidx.core.widget.TextViewCompat
 import androidx.core.widget.doAfterTextChanged
 import androidx.media3.common.Player
 import com.takto.app.BuildConfig
@@ -29,6 +33,7 @@ import com.takto.app.R
 import com.takto.app.playback.PlaybackConnection
 import com.takto.app.playback.PlaybackState
 import com.takto.app.ui.landscape.CassetteSettings
+import com.takto.app.ui.personalization.PreferredNameDialog
 import com.takto.app.ui.pillAnimationsEnabled
 import kotlin.math.roundToInt
 
@@ -165,15 +170,19 @@ internal class SettingsPage(
         applyBottomPadding()
     }
 
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        super.onSizeChanged(w, h, oldw, oldh)
-        val oldWide = widthForLayout >= dp(640)
-        widthForLayout = w
-        if ((w >= dp(640)) != oldWide) {
-            if (page == null) drawResults()
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val availableWidth = MeasureSpec.getSize(widthMeasureSpec)
+        if (availableWidth != widthForLayout) {
+            val wasWide = useSettingsColumns
+            widthForLayout = availableWidth
+            // Build the responsive rows before their parent measures them.
+            if (page == null && wasWide != useSettingsColumns) drawResults()
+            applyContentWidth()
         }
-        screen?.post { applyContentWidth() }
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
+
+    private val useSettingsColumns get() = landscape && widthForLayout >= dp(640)
 
     private fun open(destination: Page, anchor: Int = 0) {
         rootPosition = scroll?.scrollY ?: 0
@@ -309,19 +318,22 @@ internal class SettingsPage(
                 matches(context.getString(it.title)) ||
                     (it.page !in pages && matches("${context.getString(it.page.title)} ${context.getString(it.title)}"))
             }
-            if (pages.isEmpty() && matching.isEmpty()) {
+            val matchesPreferredName = matches(context.getString(R.string.personalization_name)) ||
+                matches(context.getString(R.string.settings_personalization))
+            if (pages.isEmpty() && matching.isEmpty() && !matchesPreferredName) {
                 content.addView(label(R.string.settings_no_results, 14f))
                 return
             }
             content.addView(card().apply {
                 pages.forEach { append(row(it.title, it.icon) { open(it) }) }
+                if (matchesPreferredName) append(preferredNameRow())
                 matching.forEach { option ->
                     append(row(option.title, option.page.icon, subtitle = option.page.title) {
                         open(option.page, option.anchor)
                     })
                 }
             })
-        } else if (landscape && width >= dp(640)) {
+        } else if (useSettingsColumns) {
             val columns = LinearLayout(context)
             val left = column()
             val right = column()
@@ -344,6 +356,9 @@ internal class SettingsPage(
             if (android.os.Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
         })
         host.addView(card().apply {
+            if (heading == R.string.settings_personalization) {
+                append(preferredNameRow())
+            }
             entries.forEach { entry ->
                 append(row(entry.title, entry.icon) { open(entry) }.apply {
                     if (entry == Page.APPEARANCE) id = R.id.settings_open_appearance
@@ -354,6 +369,13 @@ internal class SettingsPage(
             marginStart = dp(4)
             marginEnd = dp(4)
         })
+    }
+
+    private fun preferredNameRow() = row(R.string.personalization_name, R.drawable.ic_nav_home) {
+        val activity = generateSequence(context) { (it as? ContextWrapper)?.baseContext }
+            .filterIsInstance<AppCompatActivity>()
+            .firstOrNull()
+        activity?.let { PreferredNameDialog.show(it) }
     }
 
     private fun fillSubpage(host: LinearLayout, selected: Page) {
@@ -465,7 +487,8 @@ internal class SettingsPage(
                     typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
                     setPadding(0, dp(8), 0, dp(8))
                 } else {
-                    setLineHeight((22 * resources.displayMetrics.scaledDensity).roundToInt())
+                    TextViewCompat.setLineHeight(this, TypedValue.applyDimension(
+                        TypedValue.COMPLEX_UNIT_SP, 22f, resources.displayMetrics).roundToInt())
                     setPadding(0, dp(0), 0, dp(12))
                 }
             })

@@ -29,6 +29,10 @@ internal val Track.albumCredit: String?
 
 internal class AlbumIndex(tracks: List<Track>) {
     private val byUri = HashMap<android.net.Uri, Album>()
+    val all: List<Album>
+    val byKey: Map<String, Album>
+
+    fun albumFor(uri: android.net.Uri): Album? = byUri[uri]
 
     init {
         val unique = tracks.distinctBy { it.uri }
@@ -48,13 +52,15 @@ internal class AlbumIndex(tracks: List<Track>) {
         }
         val order = compareBy<Track>({ it.disc }, { it.metadata.trackNumber ?: Int.MAX_VALUE },
             { it.metadata.title.orEmpty() }, { it.uri.toString() })
-        for ((id, group) in grouped) {
+        all = grouped.map { (id, group) ->
             val artists = group.mapNotNull { it.metadata.artist }.distinctBy(::key)
             val album = Album(id, group.first().metadata.album,
                 group.firstNotNullOfOrNull { it.albumCredit } ?: artists.singleOrNull(),
                 artists.size > 1, group.sortedWith(order))
             group.forEach { byUri[it.uri] = album }
+            album
         }
+        byKey = all.associateBy { it.key }
     }
 
     // A song match exposes its entire album. Preserve the first match's browse order.

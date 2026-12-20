@@ -33,6 +33,15 @@ internal class LibraryTrackStage(context: Context, attrs: AttributeSet) : FrameL
     private val selection by lazy { findViewById<TrackSelectionLayout>(R.id.track_selection) }
     private val rail by lazy { findViewById<TrackRail>(R.id.track_list) }
     private val railBounds = Rect()
+    private var footerOverlap = 0
+    private var extendBrowse = false
+
+    fun setFooterOverlap(pixels: Int, extendBrowse: Boolean) {
+        if (footerOverlap == pixels && this.extendBrowse == extendBrowse) return
+        footerOverlap = pixels
+        this.extendBrowse = extendBrowse
+        requestLayout()
+    }
 
     override fun onFinishInflate() {
         super.onFinishInflate()
@@ -46,7 +55,8 @@ internal class LibraryTrackStage(context: Context, attrs: AttributeSet) : FrameL
         val height = MeasureSpec.getSize(heightMeasureSpec)
         val fullWidth = MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY)
         val fullHeight = MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY)
-        browse.measure(fullWidth, fullHeight)
+        val browseHeight = if (extendBrowse) height else (height - footerOverlap).coerceAtLeast(0)
+        browse.measure(fullWidth, MeasureSpec.makeMeasureSpec(browseHeight, MeasureSpec.EXACTLY))
         if (detail.visibility != GONE) {
             val wide = usesWideTrackLayout(width, resources)
             selection.wide = wide
@@ -59,7 +69,7 @@ internal class LibraryTrackStage(context: Context, attrs: AttributeSet) : FrameL
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
-        browse.layout(0, 0, width, height)
+        browse.layout(0, 0, width, browse.measuredHeight)
         if (detail.visibility != GONE) {
             detail.layout(0, 0, width, height)
             railBounds.set(0, 0, rail.width, rail.height)
@@ -117,7 +127,7 @@ internal class TrackSelectionLayout(context: Context, attrs: AttributeSet) : Fra
 
     override fun dispatchDraw(canvas: Canvas) {
         canvas.withSave {
-            clipRect(0, 0, width, height + rail.footerClearance)
+            clipRect(0, 0, width, height)
             super.dispatchDraw(this)
         }
     }
@@ -127,13 +137,14 @@ internal class TrackSelectionLayout(context: Context, attrs: AttributeSet) : Fra
         val height = MeasureSpec.getSize(heightMeasureSpec)
         val contentWidth = (width - paddingLeft - paddingRight).coerceAtLeast(0)
         val contentHeight = (height - paddingTop - paddingBottom).coerceAtLeast(0)
+        val visibleHeight = (contentHeight - rail.footerClearance).coerceAtLeast(0)
         val expandedLandscape = wide && resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         val leftWidth = when {
             expandedLandscape -> contentWidth / 2
             wide -> (contentWidth * .43f).roundToInt()
             else -> contentWidth
         }
-        gap = dp(if (wide) 12 else 8).coerceAtMost(if (wide) contentWidth - leftWidth else contentHeight)
+        gap = dp(if (wide) 12 else 8).coerceAtMost(if (wide) contentWidth - leftWidth else visibleHeight)
         val railWidth = if (wide) contentWidth - leftWidth - gap else contentWidth
         val controlThreshold = dp((350 * resources.configuration.fontScale.coerceAtLeast(1f)).roundToInt())
         val sideBySide = expandedLandscape && leftWidth >= controlThreshold
@@ -149,8 +160,8 @@ internal class TrackSelectionLayout(context: Context, attrs: AttributeSet) : Fra
             this.width = actionWidth
             bottomMargin = if (wide) 0 else dp(24)
         }
-        below.measure(exact(actionWidth), atMost(contentHeight))
-        val room = (contentHeight - below.measuredHeight).coerceAtLeast(0)
+        below.measure(exact(actionWidth), atMost(visibleHeight))
+        val room = (visibleHeight - below.measuredHeight).coerceAtLeast(0)
         artworkSpace = when {
             expandedLandscape -> minOf(room, leftWidth)
             wide -> minOf(room, dp(220))
@@ -159,10 +170,10 @@ internal class TrackSelectionLayout(context: Context, attrs: AttributeSet) : Fra
         anchor.measure(exact(leftWidth), exact(artworkSpace))
         rail.setFocusAxis(null)
         rail.setHeroHeight(if (wide) 0 else artworkSpace + below.measuredHeight + dp(24))
-        rail.measure(exact(railWidth), exact(contentHeight + rail.footerClearance))
-        if (empty.isVisible) empty.measure(atMost(railWidth), atMost(contentHeight))
+        rail.measure(exact(railWidth), exact(contentHeight))
+        if (empty.isVisible) empty.measure(atMost(railWidth), atMost(visibleHeight))
         if (options.isVisible) {
-            val size = dp(48).coerceAtMost(minOf(leftWidth, contentHeight))
+            val size = dp(48).coerceAtMost(minOf(leftWidth, visibleHeight))
             options.measure(exact(size), exact(size))
         }
         setMeasuredDimension(width, height)
@@ -177,9 +188,9 @@ internal class TrackSelectionLayout(context: Context, attrs: AttributeSet) : Fra
         val railY = y
         place(rail, railX, railY)
         if (empty.isVisible) place(empty, railX + (rail.width - empty.measuredWidth) / 2,
-            if (wide) railY + (rail.height - empty.measuredHeight).coerceAtLeast(0) / 2
+            if (wide) railY + (rail.height - rail.footerClearance - empty.measuredHeight).coerceAtLeast(0) / 2
             else (railY + rail.artworkHeader.layoutParams.height + dp(8))
-                .coerceAtMost((height - empty.measuredHeight).coerceAtLeast(0)))
+                .coerceAtMost((height - rail.footerClearance - empty.measuredHeight).coerceAtLeast(0)))
         if (options.isVisible) place(options, anchor.right - options.measuredWidth, y)
     }
 

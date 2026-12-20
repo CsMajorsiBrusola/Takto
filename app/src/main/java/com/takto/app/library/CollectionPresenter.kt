@@ -1,6 +1,7 @@
 package com.takto.app.library
 
 import android.animation.ValueAnimator
+import android.util.Log
 import android.os.Bundle
 import android.text.format.DateUtils
 import android.view.LayoutInflater
@@ -21,6 +22,7 @@ import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
 import com.takto.app.ui.pillAnimationsEnabled
 import com.takto.app.R
+import com.takto.app.TaktoApplication
 import com.takto.app.databinding.AlbumTrackBinding
 import com.takto.app.databinding.LibraryBrowseControlsBinding
 import com.takto.app.databinding.ScreenLibraryBinding
@@ -28,8 +30,25 @@ import com.takto.app.playback.LocalArtwork
 import com.takto.app.playback.PlaybackConnection
 import com.takto.app.playback.PlaybackState
 import com.takto.app.ui.settings.SettingsPage
+import com.takto.app.ui.home.HomePage
+import com.takto.app.ui.personalization.PreferredName
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.Calendar
+import java.util.TimeZone
+
+private const val RECENTLY_ADDED_KEY = "home_recently_added"
 
 internal class CollectionPresenter(
     private val ui: ScreenLibraryBinding,
@@ -71,7 +90,8 @@ internal class CollectionPresenter(
 
     private enum class Destination { HOME, LIBRARY, SEARCH, SETTINGS }
     private var destination = saved?.getString("collection.destination")?.let(Destination::valueOf)
-        ?: Destination.LIBRARY
+        ?: Destination.HOME
+    private var homeAlbumTrack = saved?.getString("collection.homeAlbumTrack")
     private var lastLibrary: LibraryState? = null
     private var lastPlayer: PlaybackState? = null
     private var active = false
@@ -128,6 +148,171 @@ internal class CollectionPresenter(
         clipToPadding = false
         addView(settings, FrameLayout.LayoutParams(-1, -1))
     }
+    private val preferredName = PreferredName(context)
+    private val homeBackdrop = LibraryBackdrop(context)
+    private val collectionBackdrop = ui.root.background
+    private val home = HomePage(context, artwork, scope, playback, showPlayer,
+        { navigate(Destination.LIBRARY) }, ::openHomeCollection,
+        playAdded = { tracks, index -> playTracks(tracks, index, false, RECENTLY_ADDED_KEY) },
+        onAddedActions = songActions::show,
+        openAdded = { tracks ->
+            openRecentlyAdded(tracks)
+            refreshRecentlyAdded(model.state.value)
+        },
+        saved = saved,
+    ).apply {
+        onPlaybackPalette = { id, bitmap ->
+            homeCover = FocusedLibraryArtwork(id, bitmap)
+            updateHomeBackdrop(playback.state.value)
+        }
+    }
+    private val homeSlot = FrameLayout(context).apply {
+        clipChildren = false
+        clipToPadding = false
+        addView(home, FrameLayout.LayoutParams(-1, -1))
+    }
+    private var homeJob: Job? = null
+    private var addedDetailJob: Job? = null
+    private var addedDetailIndex: AlbumIndex? = null
+    private var homePaletteJob: Job? = null
+    private var homePaletteId: String? = null
+    private var homePalette: ArtworkPalette? = null
+    private var homeCover: FocusedLibraryArtwork? = null
+
+    private fun renderHomePlayback(player: PlaybackState) {
+        val id = player.mediaId
+        val state = lastLibrary
+        val track = id?.toUri()?.let { uri ->
+            state?.fullAlbumIndex?.albumFor(uri)?.tracks?.firstOrNull { it.uri == uri }
+        }
+        home.renderPlayback(player, track)
+        updateHomeBackdrop(player)
+    }
+
+    private fun openHomeCollection(album: Album) {
+        homeAlbumTrack = album.tracks.firstOrNull()?.uri?.toString()
+        openAlbum(album, animate = false)
+    }
+
+    private fun openRecentlyAdded(tracks: List<Track>) {
+        val current = detail
+        if (current?.key == RECENTLY_ADDED_KEY && current.tracks == tracks) return
+        if (current != null) listPosition = ui.trackList.focusedPosition
+        openAlbum(Album(RECENTLY_ADDED_KEY, context.getString(R.string.home_recently_added),
+            null, false, tracks), animate = false)
+    }
+
+    private fun refreshRecentlyAdded(state: LibraryState) {
+        if (!state.hasPermission) {
+            if (detail != null) closeAlbum(false)
+            return
+        }
+        val index = state.fullAlbumIndex ?: return
+        if (index === addedDetailIndex) return
+        addedDetailIndex = index
+        addedDetailJob?.cancel()
+        addedDetailJob = scope.launch {
+            val tracks = withContext(Dispatchers.Default) { model.homeCollectionSelector.recentlyAdded(index) }
+            if (destination != Destination.HOME || detailKey != RECENTLY_ADDED_KEY ||
+                model.state.value.fullAlbumIndex !== index) return@launch
+            if (tracks.isEmpty()) closeAlbum(false) else openRecentlyAdded(tracks)
+        }
+    }
+
+    private fun syncHome() {
+        val visible = destination == Destination.HOME && detailKey == null
+        // The root paints through the system insets while its padding keeps controls inside them.
+        val backdrop = if (visible) homeBackdrop else collectionBackdrop
+        if (ui.root.background !== backdrop) ui.root.background = backdrop
+        homeSlot.isVisible = visible
+        home.show(visible && active)
+        if (!visible || !active) {
+            homeJob?.cancel()
+            homeJob = null
+            homePaletteJob?.cancel()
+            homePaletteJob = null
+            if (homePalette == null) homePaletteId = null
+            return
+        }
+        renderHomePlayback(playback.state.value)
+        if (homeJob != null) return
+        val app = context.applicationContext as TaktoApplication
+        homeJob = scope.launch {
+            val clock = MutableStateFlow(System.currentTimeMillis())
+            launch {
+                while (isActive) {
+                    val now = System.currentTimeMillis()
+                    clock.value = now
+                    delay(60_000 - Math.floorMod(now, 60_000L))
+                }
+            }
+            launch {
+                combine(preferredName.changes, clock.map {
+                    Calendar.getInstance().apply { timeInMillis = it }.get(Calendar.HOUR_OF_DAY)
+                }.distinctUntilChanged(), ::Pair).collect { (name, hour) -> home.setGreeting(name, hour) }
+            }
+            launch {
+                playback.state.map { it.isPlaying }.distinctUntilChanged().collectLatest { playing ->
+                    if (!playing) return@collectLatest
+                    while (isActive) {
+                        home.renderProgress()
+                        delay(250)
+                    }
+                }
+            }
+            val library = model.state.distinctUntilChanged { previous, next ->
+                previous.fullAlbumIndex === next.fullAlbumIndex &&
+                    previous.tracks === next.tracks && previous.hasPermission == next.hasPermission &&
+                    previous.playlists == next.playlists && previous.likedSongUris == next.likedSongUris
+            }
+            val history = app.listeningHistory.observeRecent().catch { error ->
+                Log.w("HomeCollections", "Could not read listening history", error)
+                emit(emptyList())
+            }
+            val day = clock.map { now ->
+                Math.floorDiv(now + TimeZone.getDefault().getOffset(now), 86_400_000L)
+            }.distinctUntilChanged()
+            val collectionLibrary = library.map { state ->
+                withContext(Dispatchers.Default) {
+                    state to playlistCassettes(state.copy(browse = LibraryBrowseState()),
+                        model.playlists, model.likedPlaylistTitle)
+                }
+            }
+            combine(collectionLibrary, history, playback.state.map { it.mediaId }.distinctUntilChanged(), day) {
+                    (state, playlists), recent, current, epochDay ->
+                withContext(Dispatchers.Default) {
+                    model.homeCollectionSelector.select(state, playlists, recent, current, epochDay)
+                }
+            }.distinctUntilChanged().collect { sections ->
+                home.renderCollections(sections.recent, sections.rediscover, sections.added)
+            }
+        }
+    }
+
+    private fun updateHomeBackdrop(player: PlaybackState) {
+        if (!active || !homeSlot.isVisible) return
+        val style = model.appearancePreferences.load()
+        val id = player.mediaId.takeUnless { player.hasPlaybackError }
+        if (id != homePaletteId || style.style == LibraryBackgroundStyle.CARBON) {
+            homePaletteId = null
+            homePalette = null
+            homePaletteJob?.cancel()
+            homePaletteJob = null
+        }
+        homeBackdrop.show(style, homePalette)
+        val cover = homeCover?.takeIf { it.key == id } ?: return
+        if (style.style == LibraryBackgroundStyle.CARBON || homePaletteJob != null || id == homePaletteId) return
+        val key = "home:$id"
+        homePaletteId = id
+        homePaletteJob = scope.launch {
+            try {
+                homePalette = model.artworkPalettes.palette(cover.bitmap, key)
+                homeBackdrop.show(style, homePalette)
+            } finally {
+                homePaletteJob = null
+            }
+        }
+    }
 
     private fun openGlobalCollection(album: Album) {
         source = null
@@ -145,6 +330,7 @@ internal class CollectionPresenter(
             when {
                 destination == Destination.SETTINGS && settings.back() -> Unit
                 destination == Destination.SEARCH && detail != null -> closeAlbum(false)
+                destination == Destination.HOME && detailKey != null -> closeAlbum(false)
                 destination != Destination.LIBRARY -> navigate(Destination.LIBRARY)
                 detail != null -> closeAlbum()
                 ui.detail.isVisible -> Unit
@@ -211,6 +397,7 @@ internal class CollectionPresenter(
         ui.miniNext.setOnClickListener { playback.next() }
         ui.root.addView(global, ui.root.indexOfChild(ui.footer), LinearLayout.LayoutParams(-1, 0, 1f))
         ui.root.addView(settingsSlot, ui.root.indexOfChild(ui.footer), LinearLayout.LayoutParams(-1, 0, 1f))
+        ui.root.addView(homeSlot, ui.root.indexOfChild(ui.footer), LinearLayout.LayoutParams(-1, 0, 1f))
         ui.navSearch.setOnClickListener { navigate(Destination.SEARCH) }
         ui.navHome.setOnClickListener { navigate(Destination.HOME) }
         ui.navLibrary.setOnClickListener { navigate(Destination.LIBRARY) }
@@ -222,7 +409,11 @@ internal class CollectionPresenter(
                 // Extend the Settings viewport inside its slot while the footer keeps its normal layout.
                 settings.updateLayoutParams<FrameLayout.LayoutParams> { bottomMargin = -ui.footer.height }
                 settings.setFooterClearance(ui.footer.height)
+                home.updateLayoutParams<FrameLayout.LayoutParams> { bottomMargin = -ui.footer.height }
+                home.setFooterClearance(ui.footer.height)
                 ui.trackList.setBottomClearance(ui.footer.height)
+                browseList?.setFooterClearance(ui.footer.height)
+                syncScrollingStage()
             }
         }
         if (destination == Destination.SEARCH) global.activate(true)
@@ -273,6 +464,7 @@ internal class CollectionPresenter(
         val visible = ui.coverGroup.isVisible
         ui.flow.isVisible = visible && browseList == null
         if (!ui.footer.split) ui.info.isVisible = visible && browseList == null
+        syncScrollingStage()
         syncBrowseCaption()
         syncFlowActive()
         content.alpha = if (visible && content.pillAnimationsEnabled()) 0f else 1f
@@ -288,6 +480,7 @@ internal class CollectionPresenter(
             context, viewMode == LibraryViewMode.GRID, artwork, ::openBrowseItem
         ).also {
             browseList = it
+            it.setFooterClearance(ui.footer.height)
             ui.coverGroup.addView(it, LinearLayout.LayoutParams(-1, 0, 1f))
         }
         list.submit(items, key)
@@ -308,7 +501,8 @@ internal class CollectionPresenter(
         viewMenu.close()
         songActions.dismiss()
         val leavingSearch = destination == Destination.SEARCH
-        if (leavingSearch || next == Destination.SEARCH) {
+        if (leavingSearch || next == Destination.SEARCH || destination == Destination.HOME ||
+            next == Destination.HOME) {
             if (detailKey != null) closeAlbum(false)
             if (leavingSearch) global.activate(false)
         }
@@ -319,16 +513,30 @@ internal class CollectionPresenter(
             lastLibrary?.let { renderLibrary(it, lastPlayer?.connectionFailed == true) }
         }
         syncDestination()
+        if (next == Destination.LIBRARY) {
+            lastLibrary?.let { renderLibrary(it, lastPlayer?.connectionFailed == true) }
+        }
     }
 
     private var imeOverlap = 0
 
     fun onImeInsets(overlap: Int) {
         imeOverlap = overlap
-        // Only shorten the result lists. The keyboard covers the footer first.
-        val covered = (overlap - ui.footer.height).coerceAtLeast(0)
-        if (global.paddingBottom != covered) global.setPadding(0, 0, 0, covered)
+        global.setBottomClearance(ui.footer.height, overlap)
         settings.setKeyboardOverlap(if (destination == Destination.SETTINGS) overlap else 0)
+    }
+
+    private fun syncScrollingStage() {
+        val extendBrowse = destination == Destination.LIBRARY && browseList != null && ui.coverGroup.isVisible
+        val tracklist = ui.libraryStage.isVisible && ui.detail.isVisible
+        val stageOverlap = if (extendBrowse || tracklist) ui.footer.height else 0
+        ui.libraryStage.setFooterOverlap(stageOverlap, extendBrowse)
+        val overlap = if (global.isVisible) ui.footer.height else stageOverlap
+        val params = ui.footer.layoutParams as LinearLayout.LayoutParams
+        // Cancel the footer's layout footprint so the full scrolling surface is touchable below it.
+        if (params.topMargin != -overlap) {
+            ui.footer.updateLayoutParams<LinearLayout.LayoutParams> { topMargin = -overlap }
+        }
     }
 
     private fun syncDestination(animateTracks: Boolean = false) {
@@ -345,9 +553,8 @@ internal class CollectionPresenter(
             Destination.SEARCH -> ui.navSearch
             Destination.SETTINGS -> ui.navSettings
         })
-        ui.placeholder.isVisible = destination == Destination.HOME
-        if (ui.placeholder.isVisible) ui.placeholder.setText(R.string.nav_home)
-        ui.libraryStage.isVisible = library || (page && detail != null)
+        syncHome()
+        ui.libraryStage.isVisible = library || ((page || destination == Destination.HOME) && detail != null)
         ui.browse.isVisible = ui.libraryStage.isVisible
         trackMotion.show(ui.libraryStage.isVisible && detail != null, animateTracks && active && library)
         syncBrowseCaption()
@@ -356,7 +563,8 @@ internal class CollectionPresenter(
     }
 
     private fun syncBack() {
-        ui.root.clipChildren = destination != Destination.SETTINGS && !ui.detail.isVisible
+        ui.root.clipChildren = destination != Destination.SETTINGS && !homeSlot.isVisible && !ui.detail.isVisible
+        syncScrollingStage()
         syncRefreshButton(model.state.value.isLoading)
         onBrowseSearchVisibilityChanged(
             (detail == null && destination == Destination.SEARCH) ||
@@ -367,10 +575,12 @@ internal class CollectionPresenter(
     }
 
     private fun syncBrowseCaption() {
-        ui.footer.setTrackSelection(
-            (destination == Destination.SEARCH && (ui.footer.split || detail != null)) ||
-                (destination == Destination.LIBRARY && (detail != null || ui.detail.isVisible))
-        )
+        val useWideMiniPlayer = when (destination) {
+            Destination.HOME, Destination.SEARCH -> ui.footer.split || detail != null
+            Destination.SETTINGS -> ui.footer.split
+            Destination.LIBRARY -> detail != null || ui.detail.isVisible
+        }
+        ui.footer.setTrackSelection(useWideMiniPlayer)
         if (ui.footer.split) {
             ui.info.visibility = if (destination == Destination.LIBRARY && detail == null &&
                 !ui.detail.isVisible && ui.flow.isVisible) View.VISIBLE else View.INVISIBLE
@@ -394,6 +604,7 @@ internal class CollectionPresenter(
     private fun play(index: Int, shuffle: Boolean? = null) {
         val album = detail ?: return
         val source = when {
+            album.key == RECENTLY_ADDED_KEY -> RECENTLY_ADDED_KEY
             album.liked -> album.key
             album.isPlaylist -> album.key
             else -> "album:${album.key}"
@@ -425,7 +636,7 @@ internal class CollectionPresenter(
         ui.trackAlbumArtist.isVisible = !album.isPlaylist && (album.artist != null || album.compilation)
         ui.trackAlbumArtist.text = if (ui.trackAlbumArtist.isVisible) artist(album) else null
         val statistics = collectionStatistics(album)
-        val year = if (album.isPlaylist) null else
+        val year = if (album.isPlaylist || album.key == RECENTLY_ADDED_KEY) null else
             album.tracks.mapNotNull { releaseYear(it.metadata) }.distinct().singleOrNull()
         ui.trackAlbumStatistics.text = if (year == null) statistics
             else context.getString(R.string.library_track_year_statistics, year, statistics)
@@ -438,7 +649,11 @@ internal class CollectionPresenter(
 
     private fun closeAlbum(animate: Boolean = true) {
         songActions.dismiss()
+        addedDetailJob?.cancel()
+        addedDetailJob = null
+        addedDetailIndex = null
         restoredTrack = null
+        homeAlbumTrack = null
         detailKey = null
         detail = null
         listPosition = 0
@@ -465,6 +680,7 @@ internal class CollectionPresenter(
         })
         val count = album.tracks.size
         val songs = context.resources.getQuantityString(R.plurals.library_track_song_count, count, count)
+        if (album.key == RECENTLY_ADDED_KEY) return songs
         val total = if (count > 0 && album.tracks.all { (it.durationMs ?: 0L) > 0L })
             album.tracks.sumOf { it.durationMs ?: 0L } / 1000 else 0
         val duration = when {
@@ -478,6 +694,7 @@ internal class CollectionPresenter(
 
     fun render(state: LibraryState, player: PlaybackState) {
         val previous = lastPlayer
+        val homeIndexChanged = state.fullAlbumIndex !== lastLibrary?.fullAlbumIndex
         if (state !== lastLibrary || player.connectionFailed != previous?.connectionFailed) {
             renderLibrary(state, player.connectionFailed)
             if (state.hasPermission != lastLibrary?.hasPermission) settings.refreshPermission()
@@ -488,6 +705,7 @@ internal class CollectionPresenter(
             settings.renderPlayback(player)
             lastPlayer = player
         }
+        if (homeSlot.isVisible && active && (player != previous || homeIndexChanged)) renderHomePlayback(player)
     }
 
     private fun syncCategorySelection() {
@@ -539,6 +757,29 @@ internal class CollectionPresenter(
 
     private fun renderLibrary(state: LibraryState, connectionFailed: Boolean) {
         if (destination == Destination.SEARCH) return
+        if (destination == Destination.HOME) {
+            val key = detailKey ?: return
+            if (key == RECENTLY_ADDED_KEY) {
+                refreshRecentlyAdded(state)
+                return
+            }
+            val catalog = model.catalog.value ?: return
+            if (!catalog.snapshot.sameCatalogSource(state) || state.isLoading || state.browse.isUpdating) return
+            val updated = if (key.startsWith("playlist:") || key == "system:liked") {
+                catalog.mixtapes.firstOrNull { it.key == key }
+                    ?: playlistCassettes(state.copy(browse = LibraryBrowseState()), model.playlists,
+                        model.likedPlaylistTitle).firstOrNull { it.key == key }
+            } else {
+                homeAlbumTrack?.toUri()?.let { state.fullAlbumIndex?.albumFor(it) }
+                    ?: catalog.albums.firstOrNull { it.key == key }
+            }
+            if (updated == null && (state.fullAlbumIndex != null || !state.hasPermission)) closeAlbum(false)
+            else if (updated != null && updated != detail) {
+                if (detail != null) listPosition = ui.trackList.focusedPosition
+                openHomeCollection(updated)
+            }
+            return
+        }
         controls.render(state)
         syncRefreshButton(state.isLoading)
         val ready = state.hasPermission && !state.browse.isUpdating && !state.isLoading
@@ -604,6 +845,7 @@ internal class CollectionPresenter(
         ui.status.isVisible = !accessAlongsideCassettes
         ui.flow.isVisible = showCassettes && browseList == null
         ui.coverGroup.isVisible = showCassettes
+        syncScrollingStage()
         if (ui.footer.split) syncBrowseCaption() else ui.info.isVisible = showCassettes && browseList == null
         ui.flow.setActive(active && ui.browse.isVisible && (!playlistModal || detail != null) && browseList == null)
         if (status != null) {
@@ -697,6 +939,7 @@ internal class CollectionPresenter(
 
     fun setActive(value: Boolean) {
         active = value
+        syncHome()
         ui.miniCover.setActive(value)
         global.setArtworkActive(value)
         syncRefreshButton(model.state.value.isLoading)
@@ -712,6 +955,8 @@ internal class CollectionPresenter(
     fun save(out: Bundle) {
         global.save(out)
         settings.save(out)
+        home.save(out)
+        out.putString("collection.homeAlbumTrack", homeAlbumTrack)
         out.putString("collection.category", category.name)
         out.putString("collection.singer", singerKey)
         out.putInt("collection.singerPosition", singerPosition)
@@ -733,9 +978,11 @@ internal class CollectionPresenter(
     }
 
     fun dispose() {
+        addedDetailJob?.cancel()
         setActive(false)
         removeBrowseList()
         appearance.dispose()
+        homeBackdrop.finishTransition()
         workflows.dispose()
         ui.miniCover.clear()
         ui.trackArtwork.clear()
@@ -758,11 +1005,8 @@ internal class CollectionPresenter(
             val track = getItem(position)
             val title = track.metadata.title ?: context.getString(R.string.unknown_track)
             row.title.text = title
-            val album = trackAlbum
-            val showArtist = album?.isPlaylist == true || album?.compilation == true ||
-                (track.metadata.artist != null && track.metadata.artist != album?.artist)
-            row.artist.isVisible = showArtist
-            row.artist.text = if (showArtist) track.metadata.artist ?: context.getString(R.string.unknown_artist) else ""
+            row.artist.isVisible = true
+            row.artist.text = track.metadata.artist ?: context.getString(R.string.unknown_artist)
             val ordinal = (collectionPositions[track.uri.toString()] ?: position) + 1
             row.number.text = (track.metadata.trackNumber?.takeIf { trackAlbum?.isPlaylist != true && it > 0 }
                 ?: ordinal).toString()

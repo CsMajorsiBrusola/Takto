@@ -30,6 +30,10 @@ internal data class Track(
     val albumArtist: String? = null,
     val discNumber: Int? = null,
     val durationMs: Long? = null,
+    val dateAddedSeconds: Long? = null,
+    val audioFormat: String? = null,
+    val sampleRateHz: Int? = null,
+    val bitDepth: Int? = null,
 )
 
 internal class LocalAudioLibrary(private val context: Context) : LibrarySource {

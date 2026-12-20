@@ -1,0 +1,530 @@
+package com.takto.app.ui.home
+
+import android.content.Context
+import android.content.res.Configuration
+import android.content.res.ColorStateList
+import android.graphics.Bitmap
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
+import android.net.Uri
+import android.os.Bundle
+import android.text.TextUtils
+import android.text.format.DateUtils
+import android.view.Gravity
+import android.view.View
+import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
+import android.widget.ImageButton
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.SeekBar
+import android.widget.TextView
+import androidx.appcompat.content.res.AppCompatResources
+import androidx.core.view.doOnLayout
+import androidx.core.view.doOnNextLayout
+import androidx.core.view.isVisible
+import com.takto.app.R
+import com.takto.app.TaktoPortraitSeekBar
+import com.takto.app.library.Album
+import com.takto.app.library.ArtworkImage
+import com.takto.app.library.Track
+import com.takto.app.playback.LocalArtwork
+import com.takto.app.playback.PlaybackConnection
+import com.takto.app.playback.PlaybackState
+import com.takto.app.ui.MetadataTextView
+import java.text.NumberFormat
+import kotlinx.coroutines.CoroutineScope
+import kotlin.math.roundToInt
+
+internal class HomePage(
+    context: Context,
+    private val artwork: LocalArtwork,
+    private val scope: CoroutineScope,
+    private val playback: PlaybackConnection,
+    showPlayer: () -> Unit,
+    openLibrary: () -> Unit,
+    private val openCollection: (Album) -> Unit,
+    private val playAdded: (List<Track>, Int) -> Unit,
+    private val onAddedActions: (View, Track) -> Unit,
+    private val openAdded: (List<Track>) -> Unit,
+    saved: Bundle?,
+) : FrameLayout(context) {
+    private val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+    private val compact = landscape && resources.configuration.screenHeightDp < 390
+    private val gold = context.getColor(R.color.player_champagne)
+    private val ivory = context.getColor(R.color.takto_portrait_primary)
+    private val graphite = context.getColor(R.color.player_graphite)
+    private val carbon = context.getColor(R.color.takto_portrait_surface)
+    private val side = dp(if (compact) 12 else 18)
+    private val left = column()
+    private val sections = column()
+    private val scroll = ScrollView(context).apply {
+        clipToPadding = false
+        isVerticalScrollBarEnabled = false
+    }
+    private val greeting = label(if (compact) 20f else 25f, bold = true)
+    var onPlaybackPalette: (String, Bitmap) -> Unit = { _, _ -> }
+    private val playbackImage = image(25)
+    private val card = object : FrameLayout(context) {
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val width = MeasureSpec.getSize(widthMeasureSpec)
+            val height = if (landscape) MeasureSpec.getSize(heightMeasureSpec)
+                else (width / 1.8f).roundToInt().coerceIn(dp(172), dp(320))
+            super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY))
+        }
+    }.apply {
+        background = rounded(graphite, 25)
+        clipToOutline = true
+        setOnClickListener { showPlayer() }
+    }
+    private val controls = column()
+    private val status = label(9f, gold, true).apply { letterSpacing = .11f }
+    private val title = MetadataTextView(context).apply {
+        textSize = if (compact) 15f else 17f
+        setSingleLine()
+        setTextColor(ivory)
+        setTypeface(typeface, Typeface.BOLD)
+    }
+    private val artist = label(12f)
+    private val quality = label(10f, gold)
+    private val play = ImageButton(context).apply {
+        background = AppCompatResources.getDrawable(context, R.drawable.bg_player_play)
+        imageTintList = ColorStateList.valueOf(carbon)
+        scaleType = ImageView.ScaleType.CENTER
+        setOnClickListener { playback.togglePlayback() }
+    }
+    private val seek = TaktoPortraitSeekBar(context, null).apply {
+        max = 1000
+        contentDescription = context.getString(R.string.home_seek)
+        progressDrawable = (AppCompatResources.getDrawable(context, R.drawable.bg_player_seek_track)
+            ?.mutate() as? LayerDrawable)?.apply {
+            for (index in 0 until numberOfLayers) {
+                setLayerHeight(index, dp(3))
+                setLayerGravity(index, Gravity.CENTER_VERTICAL or Gravity.FILL_HORIZONTAL)
+            }
+        }
+        thumb = AppCompatResources.getDrawable(context, R.drawable.bg_player_seek_thumb)
+        setPadding(dp(4), 0, dp(4), 0)
+    }
+    private val elapsed = label(10f)
+    private val total = label(10f)
+    private val welcome = column().apply {
+        gravity = Gravity.CENTER
+        addView(label(18f, bold = true).apply { setText(R.string.home_welcome) })
+        addView(Button(context).apply {
+            setText(R.string.home_open_library)
+            isAllCaps = false
+            setTextColor(ivory)
+            background = rounded(carbon, 20)
+            setPadding(dp(18), 0, dp(18), 0)
+            setOnClickListener { openLibrary() }
+        }, LinearLayout.LayoutParams(-2, dp(48)).apply { topMargin = dp(12) })
+    }
+    private var state = PlaybackState()
+    private var track: Track? = null
+    private var artId: String? = null
+    private var seekMediaId: String? = null
+    private var dragging = false
+    private var recent: List<Album>? = null
+    private var added: List<Track> = emptyList()
+    private var rediscover: Album? = null
+    private val recentSlot = column()
+    private val addedSlot = column()
+    private val rediscoverSlot = column()
+    private var restoreScroll = saved?.getInt("home.scroll") ?: 0
+    private var restoreRecent = saved?.getInt("home.recent.scroll") ?: 0
+    private var recentScroll: HorizontalScrollView? = null
+
+    init {
+        clipChildren = false
+        left.addView(label(15f, gold, true).apply { setText(R.string.home_wordmark) })
+        left.addView(greeting, LinearLayout.LayoutParams(-1, -2).apply {
+            topMargin = dp(if (compact) 2 else 6)
+        })
+        left.addView(label(12f).apply { setText(R.string.home_subtitle) })
+        left.addView(card, LinearLayout.LayoutParams(-1, if (landscape) 0 else -2, if (landscape) 1f else 0f).apply {
+            topMargin = dp(if (compact) 6 else 14)
+        })
+        installCard()
+        sections.addView(recentSlot)
+        sections.addView(rediscoverSlot)
+        sections.addView(addedSlot)
+        if (landscape) {
+            val columns = LinearLayout(context)
+            columns.addView(left, LinearLayout.LayoutParams(0, -1, 0.46f))
+            columns.addView(scroll, LinearLayout.LayoutParams(0, -1, 0.54f))
+            scroll.addView(sections)
+            addView(columns, LayoutParams(-1, -1))
+        } else {
+            val body = column()
+            body.addView(left)
+            body.addView(sections)
+            scroll.addView(body)
+            addView(scroll, LayoutParams(-1, -1))
+        }
+        setFooterClearance(0)
+        setGreeting("Stranger", -1)
+        renderPlayback(state)
+    }
+
+    private fun installCard() {
+        card.addView(playbackImage, LayoutParams(-1, -1))
+        card.addView(View(context).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(0x15000000, 0x58000000, 0xe9000000.toInt()))
+        }, LayoutParams(-1, -1))
+        card.addView(welcome, LayoutParams(-1, -1))
+        card.addView(controls, LayoutParams(-1, -2, Gravity.BOTTOM))
+        controls.setPadding(dp(12), 0, dp(12), dp(if (compact) 5 else 10))
+        val info = column().apply {
+            addView(status)
+            addView(title)
+            addView(artist)
+            addView(quality)
+        }
+        controls.addView(LinearLayout(context).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(info, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(play, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginStart = dp(6) })
+        })
+        controls.addView(seek, LinearLayout.LayoutParams(-1, dp(if (compact) 32 else 40)))
+        controls.addView(LinearLayout(context).apply {
+            addView(elapsed, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(total)
+        })
+        seek.onSeekTouchReset = { seekMediaId = null }
+        seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onStartTrackingTouch(bar: SeekBar) {
+                dragging = true
+                seekMediaId = state.mediaId
+            }
+
+            override fun onStopTrackingTouch(bar: SeekBar) {
+                seekMediaId?.let { seekTo(it, bar.progress) }
+                dragging = false
+                seekMediaId = null
+                renderProgress()
+            }
+
+            override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
+                if (!fromUser) return
+                if (dragging) {
+                    if (seekMediaId == state.mediaId) elapsed.text = time(position(progress))
+                } else state.mediaId?.let { seekTo(it, progress) }
+            }
+        })
+    }
+
+    private fun seekTo(id: String, progress: Int) {
+        if (id == state.mediaId && state.canSeek) playback.seek(id, position(progress))
+    }
+
+    private fun position(progress: Int) = ((duration() ?: 0L) * progress.toDouble() / seek.max).toLong()
+
+    private fun duration() = state.durationMs?.takeIf { it > 0 } ?: track?.durationMs?.takeIf { it > 0 }
+
+    fun show(visible: Boolean) {
+        isVisible = visible
+    }
+
+    fun setFooterClearance(px: Int) {
+        val footer = px
+        left.setPadding(side, side, side, if (landscape) footer + dp(8) else 0)
+        sections.setPadding(if (landscape) 0 else side, if (landscape) side else 0, side, footer + dp(18))
+    }
+
+    fun setGreeting(name: String, hour: Int) {
+        val format = when (hour) {
+            in 5..11 -> R.string.home_morning
+            in 12..17 -> R.string.home_afternoon
+            in 18..21 -> R.string.home_evening
+            in 0..4, in 22..23 -> R.string.home_late
+            else -> R.string.home_hello
+        }
+        updateText(greeting, context.getString(format, name))
+    }
+
+    fun renderPlayback(update: PlaybackState, currentTrack: Track? = null) {
+        state = update
+        track = currentTrack
+        val id = update.mediaId?.takeUnless { update.hasPlaybackError }
+        val available = id != null
+        card.isClickable = available
+        card.isFocusable = available
+        controls.isVisible = available
+        welcome.isVisible = !available
+        if (artId != id) {
+            artId = id
+            if (id == null) playbackImage.clear()
+            else playbackImage.bind(scope, 0) { size ->
+                artwork.lookup(Uri.parse(id), size).also { result ->
+                    if (artId == id) result.bitmap?.let { onPlaybackPalette(id, it) }
+                }
+            }
+        }
+        if (!available) return
+        status.setText(if (update.isPlaying) R.string.home_now_playing else R.string.home_continue)
+        updateText(title, update.title ?: context.getString(R.string.unknown_track))
+        updateText(artist, update.artist ?: context.getString(R.string.unknown_artist))
+        updateText(quality, audioQuality())
+        val playIcon = if (update.willPlay) R.drawable.ic_player_pause else R.drawable.ic_player_play
+        if (play.tag != playIcon) {
+            play.setImageResource(playIcon)
+            play.tag = playIcon
+            play.contentDescription = context.getString(if (update.willPlay) R.string.home_pause else R.string.home_play)
+        }
+        seek.isEnabled = update.canSeek && duration() != null
+        updateText(total, duration()?.let(::time) ?: context.getString(R.string.unknown_duration))
+        renderProgress()
+    }
+
+    fun renderProgress() {
+        if (dragging || !isVisible || artId == null) return
+        val position = (if (state.isPlaying) playback.positionMs(state.mediaId) else state.positionMs)
+            .coerceAtLeast(0)
+        val duration = duration()
+        seek.progress = if (duration == null) 0
+            else (position.coerceAtMost(duration).toDouble() / duration * seek.max).roundToInt()
+        updateText(elapsed, time(position))
+    }
+
+    fun renderCollections(recent: List<Album>, rediscover: Album?, added: List<Track>) {
+        if (this.recent != recent) {
+            this.recent = recent
+            recentScroll = shelf(recentSlot, R.string.home_recent, 0, recent,
+                recentScroll?.scrollX ?: restoreRecent)
+            if (recentScroll != null) restoreRecent = 0
+        }
+        if (this.rediscover != rediscover) {
+            this.rediscover = rediscover
+            rediscoverSlot.removeAllViews()
+            if (rediscover != null) {
+                heading(rediscoverSlot, R.string.home_rediscover, R.string.home_rediscover_subtitle)
+                rediscoverSlot.addView(featured(rediscover))
+            }
+        }
+        if (this.added != added) {
+            this.added = added
+            renderAdded(added)
+        }
+        if (restoreScroll > 0 && (recent.isNotEmpty() || rediscover != null || added.isNotEmpty())) {
+            scroll.doOnNextLayout {
+                scroll.scrollTo(0, restoreScroll)
+                restoreScroll = 0
+            }
+        }
+    }
+
+    fun save(out: Bundle) {
+        out.putInt("home.scroll", restoreScroll.takeIf { it > 0 } ?: scroll.scrollY)
+        out.putInt("home.recent.scroll", recentScroll?.scrollX ?: restoreRecent)
+    }
+
+    private fun heading(host: LinearLayout, title: Int, subtitle: Int) {
+        host.addView(label(16f, bold = true).apply {
+            setText(title)
+            setSingleLine(false)
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(16) })
+        if (subtitle != 0) host.addView(label(12f).apply {
+            setText(subtitle)
+            setSingleLine(false)
+        })
+    }
+
+    private fun shelf(host: LinearLayout, title: Int, subtitle: Int, albums: List<Album>, offset: Int): HorizontalScrollView? {
+        host.removeAllViews()
+        if (albums.isEmpty()) return null
+        heading(host, title, subtitle)
+        val row = LinearLayout(context)
+        val size = dp(92)
+        val covers = ArrayList<ArtworkImage>(albums.size)
+        albums.forEach { album ->
+            val cell = column().apply {
+                setOnClickListener { openCollection(album) }
+                val cover = albumImage(album).apply { setActive(false) }
+                covers.add(cover)
+                addView(cover, LinearLayout.LayoutParams(size, size))
+                addView(label(12f, bold = true).apply { text = albumTitle(album) },
+                    LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+                addView(label(11f).apply { text = albumArtist(album) })
+            }
+            row.addView(cell, LinearLayout.LayoutParams(size, -2).apply { marginEnd = dp(10) })
+        }
+        return HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(row)
+            host.addView(this, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+            val active = BooleanArray(covers.size)
+            fun updateCovers() {
+                for (index in covers.indices) {
+                    val cell = row.getChildAt(index)
+                    val nearViewport = cell.right > scrollX - size && cell.left < scrollX + width + size
+                    if (active[index] == nearViewport) continue
+                    active[index] = nearViewport
+                    covers[index].setActive(nearViewport)
+                }
+            }
+            setOnScrollChangeListener { _, _, _, _, _ -> updateCovers() }
+            addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updateCovers() }
+            doOnLayout {
+                scrollTo(offset, 0)
+                updateCovers()
+            }
+        }
+    }
+
+    private fun renderAdded(tracks: List<Track>) {
+        addedSlot.removeAllViews()
+        if (tracks.isEmpty()) return
+        val header = LinearLayout(context).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(label(16f, bold = true).apply {
+                setText(R.string.home_recently_added)
+                setSingleLine(false)
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(Button(context).apply {
+                setText(R.string.home_see_all)
+                setTextColor(gold)
+                textSize = 12f
+                isAllCaps = false
+                background = null
+                setOnClickListener { openAdded(tracks) }
+            }, LinearLayout.LayoutParams(-2, dp(48)))
+        }
+        addedSlot.addView(header, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        tracks.take(5).forEachIndexed { index, track ->
+            addedSlot.addView(addedRow(track) { playAdded(tracks, index) })
+        }
+    }
+
+    private fun addedRow(track: Track, onPlay: () -> Unit) = LinearLayout(context).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        minimumHeight = dp(58)
+        background = rounded(graphite, 12)
+        layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(5) }
+        setPadding(dp(8), dp(5), dp(2), dp(5))
+        setOnClickListener { onPlay() }
+        addView(image(7).apply {
+            bind(scope, R.drawable.ic_player_cassette) { size -> artwork.lookup(track.uri, size) }
+        }, LinearLayout.LayoutParams(dp(42), dp(42)))
+        addView(column().apply {
+            addView(MetadataTextView(context).apply {
+                text = track.metadata.title ?: context.getString(R.string.unknown_track)
+                setSingleLine()
+                textSize = 13f
+                setTypeface(typeface, Typeface.BOLD)
+                setTextColor(ivory)
+            })
+            addView(label(11f).apply {
+                text = track.metadata.artist ?: context.getString(R.string.unknown_artist)
+            })
+        }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(9) })
+        val format = if (track.audioFormat == "MPEG audio" &&
+            track.metadata.indexed.displayName?.endsWith(".mp3", ignoreCase = true) == true
+        ) "MP3" else audioFormat(track)
+        addView(label(10f, gold, true).apply {
+            text = format ?: "–"
+            if (format == null) contentDescription = context.getString(R.string.format_unavailable)
+            maxWidth = dp(72)
+        }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(6) })
+        addView(ImageButton(context).apply {
+            background = null
+            setImageResource(R.drawable.ic_player_more)
+            contentDescription = context.getString(R.string.home_track_actions,
+                track.metadata.title ?: context.getString(R.string.unknown_track))
+            setOnClickListener { onAddedActions(this, track) }
+        }, LinearLayout.LayoutParams(dp(48), dp(48)))
+    }
+
+    private fun featured(album: Album) = LinearLayout(context).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        background = rounded(graphite, 15)
+        setPadding(dp(8), dp(8), dp(12), dp(8))
+        setOnClickListener { openCollection(album) }
+        addView(albumImage(album), LinearLayout.LayoutParams(dp(54), dp(54)))
+        addView(column().apply {
+            addView(label(13f, bold = true).apply { text = albumTitle(album) })
+            addView(label(11f).apply { text = albumArtist(album) })
+        }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(9) })
+        addView(ImageView(context).apply {
+            alpha = .8f
+            rotation = if (layoutDirection == View.LAYOUT_DIRECTION_RTL) 90f else -90f
+            setImageResource(R.drawable.ic_player_chevron)
+            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        }, LinearLayout.LayoutParams(dp(18), dp(18)))
+        layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) }
+    }
+
+    private fun albumImage(album: Album) = image(10).apply {
+        if (album.liked) {
+            setImageResource(R.drawable.song_action_liked)
+        } else bind(scope, R.drawable.ic_player_cassette) { size ->
+            val cover = album.playlist?.lookup(artwork, size)
+            if (cover is LocalArtwork.Result.Loaded) return@bind cover
+            for (track in album.tracks.take(4)) {
+                val result = artwork.lookup(track.uri, size)
+                if (result is LocalArtwork.Result.Loaded) return@bind result
+            }
+            LocalArtwork.Result.Missing
+        }
+    }
+
+    private fun audioFormat(track: Track?, fallbackMime: String? = null): String? {
+        val mime = track?.metadata?.embedded?.mimeType ?: fallbackMime
+        val extension = track?.metadata?.indexed?.displayName?.substringAfterLast('.', "")
+        return track?.audioFormat ?: when (mime) {
+            "audio/flac", "audio/x-flac" -> "FLAC"
+            "audio/mpeg" -> "MP3"
+            "audio/mp4a-latm", "audio/aac" -> "AAC"
+            "audio/wav", "audio/x-wav", "audio/wave", "audio/vnd.wave" -> "WAV"
+            "audio/opus" -> "Opus"
+            "audio/vorbis" -> "Vorbis"
+            "audio/alac" -> "ALAC"
+            else -> extension?.takeIf { it.length in 2..5 }?.uppercase()
+                ?: mime?.substringAfter("audio/", "")?.takeIf { it.isNotBlank() }
+        }
+    }
+
+    private fun audioQuality(): String {
+        val rate = state.sampleRate ?: track?.sampleRateHz
+        val depth = state.bitDepth ?: track?.bitDepth
+        return listOfNotNull(
+            audioFormat(track, state.audioMimeType),
+            depth?.takeIf { it > 0 }?.let { context.getString(R.string.home_bit_depth, it) },
+            rate?.takeIf { it > 0 }?.let {
+                context.getString(R.string.home_sample_rate, NumberFormat.getNumberInstance().format(it / 1000.0))
+            },
+        ).joinToString(" · ").ifEmpty { context.getString(R.string.format_unavailable) }
+    }
+
+    private fun albumTitle(album: Album) = album.title ?: context.getString(R.string.unknown_album)
+    private fun albumArtist(album: Album) = album.artist ?: context.getString(
+        if (album.compilation) R.string.various_artists else R.string.unknown_artist
+    )
+    private fun time(ms: Long) = DateUtils.formatElapsedTime(ms / 1000)
+    private fun updateText(view: TextView, text: String) {
+        if (view.text != text) view.text = text
+    }
+    private fun label(size: Float, color: Int = ivory, bold: Boolean = false) = TextView(context).apply {
+        textSize = size
+        setTextColor(color)
+        setSingleLine()
+        ellipsize = TextUtils.TruncateAt.END
+        if (bold) setTypeface(typeface, Typeface.BOLD)
+    }
+    private fun image(radius: Int) = ArtworkImage(context).apply {
+        scaleType = ImageView.ScaleType.CENTER_CROP
+        background = rounded(carbon, radius)
+        clipToOutline = true
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+    private fun column() = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+    private fun rounded(color: Int, radius: Int) = GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = dp(radius).toFloat()
+    }
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
+}

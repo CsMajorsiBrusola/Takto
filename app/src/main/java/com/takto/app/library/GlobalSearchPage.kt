@@ -162,6 +162,15 @@ internal class GlobalSearchPage(
         }
     }
 
+    fun setBottomClearance(footerPx: Int, imeOverlapPx: Int) {
+        val overlap = maxOf(footerPx, imeOverlapPx)
+        val resultPadding = overlap + dp(12)
+        for (list in listOf(left, right)) {
+            if (list.paddingBottom != resultPadding) list.setPadding(0, 0, 0, resultPadding)
+        }
+        if (empty.paddingBottom != overlap) empty.setPadding(0, 0, 0, overlap)
+    }
+
     private fun restorePosition(list: ListView) {
         val position = positions[list.id] ?: return
         if (list.count > 0) list.setSelectionFromTop(position[0].coerceAtMost(list.count - 1), position[1])
@@ -203,6 +212,7 @@ internal class GlobalSearchPage(
     private fun results(viewId: Int) = ListView(context).apply {
         id = viewId
         isSaveEnabled = false
+        clipToPadding = false
         divider = null
         setRecyclerListener { (it as? Row)?.image?.clear() }
     }

@@ -8,8 +8,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [TrackEntity::class, PlaylistEntity::class, PlaylistSong::class,
-        PlaybackCheckpoint::class, PlaybackQueue::class],
-    version = 4,
+        PlaybackCheckpoint::class, PlaybackQueue::class, ListeningHistoryEntry::class],
+    version = 5,
     exportSchema = true,
 )
 @TypeConverters(ArtistIdentityConverters::class)
@@ -18,8 +18,16 @@ internal abstract class TaktoDatabase : RoomDatabase() {
 
     abstract fun playlistDao(): PlaylistDao
     abstract fun playbackSessionDao(): PlaybackSessionDao
+    abstract fun listeningHistoryDao(): ListeningHistoryDao
 
     companion object {
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS listening_history (collectionKey TEXT NOT NULL PRIMARY KEY, trackUri TEXT NOT NULL, playedAt INTEGER NOT NULL)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_listening_history_playedAt ON listening_history (playedAt)")
+            }
+        }
+
         val MIGRATION_3_4 = object : Migration(3, 4) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("CREATE TABLE IF NOT EXISTS playback_session (id INTEGER NOT NULL PRIMARY KEY, selectedIndex INTEGER NOT NULL, positionMs INTEGER NOT NULL, shuffle INTEGER NOT NULL, repeatMode INTEGER NOT NULL, source TEXT, speed REAL NOT NULL, updatedAt INTEGER NOT NULL)")

@@ -141,7 +141,7 @@ class TrackRailIntegrationTest {
         }
     }
 
-    @Test fun railFitsBetweenTheHeaderAndFooterAtCompactAndTabletSizes() {
+    @Test fun railExtendsUnderTheFooterAndFinalRowClearsItAtCompactAndTabletSizes() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.runOnMainSync {
             for ((width, height) in listOf(320 to 480, 360 to 760, 393 to 886, 640 to 320, 1024 to 768)) {
@@ -179,15 +179,20 @@ class TrackRailIntegrationTest {
                     "geometry", LocalArtwork(context))
                 val motion = TrackSelectionMotion(ui) {}
                 motion.show(open = true, animate = false)
-                ui.root.measure(View.MeasureSpec.makeMeasureSpec(px(width), View.MeasureSpec.EXACTLY),
-                    View.MeasureSpec.makeMeasureSpec(px(height), View.MeasureSpec.EXACTLY))
-                ui.root.layout(0, 0, px(width), px(height))
+                fun measure() {
+                    ui.root.measure(View.MeasureSpec.makeMeasureSpec(px(width), View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(px(height), View.MeasureSpec.EXACTLY))
+                    ui.root.layout(0, 0, px(width), px(height))
+                }
+                measure()
+                ui.libraryStage.setFooterOverlap(ui.footer.height, extendBrowse = false)
+                measure()
                 assertTrue(ui.trackList.width > 0 && ui.trackList.height >= rowHeight)
                 val visibleLimit = 3 + ui.trackList.height / rowHeight
                 assertTrue(ui.trackList.childCount in 1..visibleLimit)
                 assertTrue(createdRows <= visibleLimit * 2)
                 assertEquals(0, ui.detail.top)
-                assertTrue(ui.libraryStage.bottom <= ui.footer.top)
+                assertEquals(ui.footer.bottom, ui.libraryStage.bottom)
                 assertEquals(px(height) - ui.root.paddingBottom, ui.footer.bottom)
                 val stage = ui.libraryStage
                 fun bounds(view: View) = Rect(0, 0, view.width, view.height).also {
@@ -221,7 +226,48 @@ class TrackRailIntegrationTest {
                     assertEquals(0, ui.trackArtwork.scrollOffsetPx)
                 }
                 if (rowCount == 1) assertEquals(0, ui.trackList.focusedPosition)
+                fun rootBounds(view: View) = Rect(0, 0, view.width, view.height).also {
+                    ui.root.offsetDescendantRectToMyCoords(view, it)
+                }
+                assertEquals(ui.footer.bottom, rootBounds(ui.trackList).bottom)
+                ui.trackList.restoreFocus(rowCount - 1)
+                measure()
+                val last = checkNotNull(trackRow(ui.trackList, rowCount - 1))
+                assertTrue(rootBounds(last).bottom <= ui.footer.top)
                 motion.dispose()
+            }
+        }
+    }
+
+    @Test fun browseGridAndListReserveFooterClearanceWithoutClippingTheViewport() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.runOnMainSync {
+            for ((width, height) in listOf(390 to 600, 840 to 320)) {
+                val configuration = Configuration().apply {
+                    screenWidthDp = width
+                    screenHeightDp = height
+                    orientation = if (width > height) Configuration.ORIENTATION_LANDSCAPE
+                        else Configuration.ORIENTATION_PORTRAIT
+                }
+                val context = ContextThemeWrapper(instrumentation.targetContext.createConfigurationContext(configuration),
+                    R.style.Theme_Takto)
+                fun dp(value: Int) = (value * context.resources.displayMetrics.density).roundToInt()
+                val items = List(12) { Album("browse-$it", "Album $it", "Artist", false, emptyList()) }
+                for (grid in listOf(true, false)) {
+                    val list = LibraryBrowseList(context, grid, LocalArtwork(context)) {}
+                    val footer = dp(56)
+                    list.setFooterClearance(footer)
+                    list.submit(items, null)
+                    list.measure(View.MeasureSpec.makeMeasureSpec(dp(width), View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(dp(height), View.MeasureSpec.EXACTLY))
+                    list.layout(0, 0, dp(width), dp(height))
+                    assertFalse(list.clipToPadding)
+                    assertTrue(list.paddingBottom > footer)
+                    repeat(90) { list.scrollListBy(dp(48)) }
+                    assertEquals(items.lastIndex, list.lastVisiblePosition)
+                    val last = list.getChildAt(list.childCount - 1)
+                    assertTrue(last.bottom <= list.height - footer)
+                }
             }
         }
     }
@@ -267,6 +313,7 @@ class TrackRailIntegrationTest {
                 lateinit var originalOptions: LibraryBrowseOptions
                 lateinit var timelineConnection: ListenableFuture<MediaController>
                 scenario.onActivity { activity ->
+                    activity.findViewById<View>(R.id.nav_library).performClick()
                     model = ViewModelProvider(activity)[LibraryViewModel::class.java]
                     player = ViewModelProvider(activity)[PlayerViewModel::class.java]
                     originalOptions = model.state.value.browse.options

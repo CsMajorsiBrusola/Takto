@@ -1,4 +1,4 @@
-﻿package com.takto.app.playback
+package com.takto.app.playback
 
 import android.Manifest
 import android.content.BroadcastReceiver
@@ -74,6 +74,7 @@ internal class PlaybackSessionCoordinator(
     private val playbackScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val writes = Channel<PlaybackSessionSnapshot?>(Channel.CONFLATED)
     private var source: String? = null
+    val queueSource get() = source
     private var hasQueue = false
     private var previousQueue = emptyList<String>()
     private var previousOrder = emptyList<Int>()

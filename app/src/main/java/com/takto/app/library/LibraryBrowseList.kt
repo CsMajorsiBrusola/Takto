@@ -29,6 +29,7 @@ internal class LibraryBrowseList(
 ) : GridView(context) {
     private fun dp(value: Int) = (resources.displayMetrics.density * value).roundToInt()
     private val cassette = CassetteFrame(context)
+    private val gap = resources.getDimensionPixelSize(R.dimen.footer_pill_gap)
     private val landscapeList = !grid &&
         resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     private val tabletList = !grid && resources.configuration.smallestScreenWidthDp >= 600
@@ -58,9 +59,9 @@ internal class LibraryBrowseList(
     }
 
     init {
-        val gap = resources.getDimensionPixelSize(R.dimen.footer_pill_gap)
         val margin = if (landscapeList) gap else resources.getDimensionPixelSize(R.dimen.footer_portrait_margin)
         setPadding(margin, gap, margin, gap)
+        clipToPadding = false
         horizontalSpacing = gap
         verticalSpacing = gap
         columnWidth = dp(if (landscapeList || tabletList) 288 else 176)
@@ -89,6 +90,13 @@ internal class LibraryBrowseList(
 
             override fun onScroll(view: AbsListView, first: Int, visible: Int, total: Int) = Unit
         })
+    }
+
+    fun setFooterClearance(height: Int) {
+        val bottom = gap + height
+        if (paddingBottom != bottom) {
+            setPadding(paddingLeft, paddingTop, paddingRight, bottom)
+        }
     }
 
     fun submit(items: List<Album>, focusKey: String?) {
