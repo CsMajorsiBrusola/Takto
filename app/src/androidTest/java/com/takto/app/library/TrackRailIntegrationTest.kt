@@ -48,6 +48,7 @@ import com.takto.app.playback.PlaybackService
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -185,7 +186,12 @@ class TrackRailIntegrationTest {
                     ui.root.layout(0, 0, px(width), px(height))
                 }
                 measure()
-                ui.libraryStage.setFooterOverlap(ui.footer.height, extendBrowse = false)
+                val footerHeight = ui.footer.height
+                ui.libraryStage.setFooterOverlap(footerHeight, extendBrowse = false)
+                ui.trackList.setBottomClearance(footerHeight)
+                ui.footer.layoutParams = (ui.footer.layoutParams as android.widget.LinearLayout.LayoutParams).apply {
+                    topMargin = -footerHeight
+                }
                 measure()
                 assertTrue(ui.trackList.width > 0 && ui.trackList.height >= rowHeight)
                 val visibleLimit = 3 + ui.trackList.height / rowHeight
@@ -230,10 +236,20 @@ class TrackRailIntegrationTest {
                     ui.root.offsetDescendantRectToMyCoords(view, it)
                 }
                 assertEquals(ui.footer.bottom, rootBounds(ui.trackList).bottom)
-                ui.trackList.restoreFocus(rowCount - 1)
-                measure()
-                val last = checkNotNull(trackRow(ui.trackList, rowCount - 1))
-                assertTrue(rootBounds(last).bottom <= ui.footer.top)
+                var scrollSteps = 0
+                while (scrollSteps < rowCount * 2 &&
+                    (trackRow(ui.trackList, rowCount - 1)?.bottom ?: Int.MAX_VALUE) >
+                    ui.trackList.height - ui.trackList.paddingBottom) {
+                    ui.trackList.scrollListBy(rowHeight)
+                    scrollSteps++
+                }
+                val last = checkNotNull(trackRow(ui.trackList, rowCount - 1)) {
+                    "Final track missing after $scrollSteps scroll steps at ${width}x${height}dp. " +
+                        "Last visible adapter position: ${ui.trackList.lastVisiblePosition}."
+                }
+                assertTrue("Final track bottom ${rootBounds(last).bottom} overlaps footer top ${ui.footer.top} " +
+                    "at ${width}x${height}dp (rail height ${ui.trackList.height}, padding ${ui.trackList.paddingBottom})",
+                    rootBounds(last).bottom <= ui.footer.top)
                 motion.dispose()
             }
         }
@@ -657,17 +673,30 @@ class TrackRailIntegrationTest {
         scenario.onActivity { activity ->
             val rail = rail(activity)
             val row = checkNotNull(trackRow(rail, position))
+            val footer = activity.findViewById<View>(R.id.footer)
+            val rowTop = IntArray(2).also(row::getLocationOnScreen)[1]
+            val footerTop = IntArray(2).also(footer::getLocationOnScreen)[1]
+            val overlap = rowTop + row.height - footerTop
+            if (overlap > 0) rail.scrollListBy(overlap)
+        }
+        awaitTrackInput(scenario)
+        scenario.onActivity { activity ->
+            val rail = rail(activity)
+            val row = checkNotNull(trackRow(rail, position))
             val control = row.findViewById<View>(id)
-            val visible = Rect()
-            assertTrue("Row control must be visible for a tap", control.getLocalVisibleRect(visible))
+            val target = Rect()
+            assertTrue("Row control must be visible for a tap", control.getLocalVisibleRect(target))
             val decor = activity.window.decorView
             val origin = IntArray(2).also(decor::getLocationOnScreen)
             val screen = IntArray(2).also(control::getLocationOnScreen)
-            visible.offset(screen[0] - origin[0], screen[1] - origin[1])
+            target.offset(screen[0] - origin[0], screen[1] - origin[1])
+            val footerTop = IntArray(2).also(activity.findViewById<View>(R.id.footer)::getLocationOnScreen)[1]
+            assertTrue("Track $position control must clear the floating pills for a tap",
+                target.bottom <= footerTop - origin[1])
             val down = SystemClock.uptimeMillis()
             for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
                 val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action,
-                    visible.exactCenterX(), visible.exactCenterY(), 0)
+                    target.exactCenterX(), target.exactCenterY(), 0)
                 try {
                     assertTrue("The app window should handle the track tap", decor.dispatchTouchEvent(event))
                 } finally {

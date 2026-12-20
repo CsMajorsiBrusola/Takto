@@ -17,6 +17,7 @@ import androidx.core.widget.doAfterTextChanged
 import com.takto.app.R
 import com.takto.app.databinding.SearchInputBinding
 import com.takto.app.playback.LocalArtwork
+import com.takto.app.ui.BottomScrollFade
 import kotlinx.coroutines.CoroutineScope
 import kotlin.math.roundToInt
 
@@ -166,6 +167,7 @@ internal class GlobalSearchPage(
         val overlap = maxOf(footerPx, imeOverlapPx)
         val resultPadding = overlap + dp(12)
         for (list in listOf(left, right)) {
+            list.edgeFade.setClearance(footerPx)
             if (list.paddingBottom != resultPadding) list.setPadding(0, 0, 0, resultPadding)
         }
         if (empty.paddingBottom != overlap) empty.setPadding(0, 0, 0, overlap)
@@ -209,7 +211,15 @@ internal class GlobalSearchPage(
         restorePosition(list)
     }
 
-    private fun results(viewId: Int) = ListView(context).apply {
+    private class SearchResults(context: Context) : ListView(context) {
+        val edgeFade = BottomScrollFade(this)
+
+        override fun dispatchDraw(canvas: Canvas) {
+            edgeFade.draw(canvas) { super.dispatchDraw(canvas) }
+        }
+    }
+
+    private fun results(viewId: Int) = SearchResults(context).apply {
         id = viewId
         isSaveEnabled = false
         clipToPadding = false

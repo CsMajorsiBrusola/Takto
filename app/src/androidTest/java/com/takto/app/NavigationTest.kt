@@ -12,6 +12,7 @@ import android.view.ViewGroup
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.ListView
+import androidx.core.net.toUri
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -23,9 +24,12 @@ import com.takto.app.ui.MetadataTextView
 import com.takto.app.library.Album
 import com.takto.app.library.CollectionPresenter
 import com.takto.app.library.GlobalSearchPage
+import com.takto.app.library.IndexedTrackMetadata
 import com.takto.app.library.LibraryBrowseList
 import com.takto.app.library.LibraryViewModel
 import com.takto.app.library.SearchGroups
+import com.takto.app.library.Track
+import com.takto.app.library.TrackMetadataResolver
 import com.takto.app.playback.LocalArtwork
 import com.takto.app.playback.PlaybackConnection
 import com.takto.app.ui.settings.SettingsPage
@@ -69,26 +73,37 @@ class NavigationTest {
                                 MeasureSpec.makeMeasureSpec(dp(height), MeasureSpec.EXACTLY))
                             host.layout(0, 0, dp(width), dp(height))
                         }
+                        footer.showTrack(true)
                         measure()
                         val homeFooter = Rect(footer.left, footer.top, footer.right, footer.bottom)
                         ui.navSearch.performClick()
                         val page = host.findViewById<GlobalSearchPage>(R.id.global_search)
                         val albums = List(24) { Album("search-$it", "Album $it", "Artist", false, emptyList()) }
-                        page.display(SearchGroups(albums, emptyList(), emptyList(), emptyList()))
-                        val results = page.findViewById<ListView>(R.id.global_collections)
+                        val songs = List(24) { index ->
+                            Track("content://media/external/audio/media/$index".toUri(),
+                                TrackMetadataResolver.resolve(IndexedTrackMetadata(title = "Song $index"), null))
+                        }
+                        page.display(SearchGroups(albums, emptyList(), emptyList(), songs))
+                        val resultLists = listOf(R.id.global_collections, R.id.global_songs)
+                            .map { page.findViewById<ListView>(it) }
+                            .filter { it.visibility == View.VISIBLE }
+                        assertEquals(if (width > height) 2 else 1, resultLists.size)
                         for (keyboard in listOf(0, 30, 120)) {
                             presenter.onImeInsets(dp(keyboard))
                             measure()
                             assertEquals(homeFooter, Rect(footer.left, footer.top, footer.right, footer.bottom))
                             assertEquals(footer.bottom, page.bottom)
-                            assertFalse(results.clipToPadding)
-                            assertEquals(dp(maxOf(56, keyboard)) + dp(12), results.paddingBottom)
-                            repeat(60) { results.scrollListBy(dp(45)) }
-                            assertEquals(results.count - 1, results.lastVisiblePosition)
-                            val last = results.getChildAt(results.childCount - 1)
-                            val bounds = Rect(0, 0, last.width, last.height)
-                            host.offsetDescendantRectToMyCoords(last, bounds)
-                            assertTrue(bounds.bottom <= footer.bottom - dp(maxOf(56, keyboard)))
+                            val clearance = maxOf(footer.height, dp(keyboard))
+                            for (results in resultLists) {
+                                assertFalse(results.clipToPadding)
+                                assertEquals(clearance + dp(12), results.paddingBottom)
+                                repeat(120) { results.scrollListBy(dp(45)) }
+                                assertEquals(results.count - 1, results.lastVisiblePosition)
+                                val last = results.getChildAt(results.childCount - 1)
+                                val bounds = Rect(0, 0, last.width, last.height)
+                                host.offsetDescendantRectToMyCoords(last, bounds)
+                                assertTrue(bounds.bottom <= footer.bottom - clearance)
+                            }
                         }
                     } finally {
                         presenter.dispose()

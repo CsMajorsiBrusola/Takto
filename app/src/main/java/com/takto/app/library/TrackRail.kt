@@ -2,6 +2,7 @@ package com.takto.app.library
 
 import android.animation.ValueAnimator
 import android.content.Context
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
@@ -15,10 +16,12 @@ import android.widget.ListView
 import android.widget.FrameLayout
 import com.takto.app.R
 import com.takto.app.databinding.AlbumTrackBinding
+import com.takto.app.ui.BottomScrollFade
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
 internal class TrackRail(context: Context, attrs: AttributeSet) : ListView(context, attrs) {
+    private val edgeFade = BottomScrollFade(this)
     private val rowHeight = resources.getDimensionPixelSize(R.dimen.library_track_row_height)
     private val snap = Runnable { centerNearestTrack() }
     val artworkHeader = FrameLayout(context).apply { layoutParams = AbsListView.LayoutParams(-1, 0) }
@@ -81,7 +84,12 @@ internal class TrackRail(context: Context, attrs: AttributeSet) : ListView(conte
     fun setBottomClearance(pixels: Int) {
         if (footerClearance == pixels) return
         footerClearance = pixels
+        edgeFade.setClearance(pixels)
         requestLayout()
+    }
+
+    override fun dispatchDraw(canvas: Canvas) {
+        edgeFade.draw(canvas) { super.dispatchDraw(canvas) }
     }
 
     fun publishHeroOffset() {

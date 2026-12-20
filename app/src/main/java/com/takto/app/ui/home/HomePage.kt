@@ -1,9 +1,11 @@
 package com.takto.app.ui.home
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.content.res.Configuration
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
@@ -13,6 +15,7 @@ import android.text.TextUtils
 import android.text.format.DateUtils
 import android.view.Gravity
 import android.view.View
+import android.view.animation.AccelerateDecelerateInterpolator
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
@@ -34,6 +37,7 @@ import com.takto.app.library.Track
 import com.takto.app.playback.LocalArtwork
 import com.takto.app.playback.PlaybackConnection
 import com.takto.app.playback.PlaybackState
+import com.takto.app.ui.BottomScrollFade
 import com.takto.app.ui.MetadataTextView
 import java.text.NumberFormat
 import kotlinx.coroutines.CoroutineScope
@@ -61,9 +65,17 @@ internal class HomePage(
     private val side = dp(if (compact) 12 else 18)
     private val left = column()
     private val sections = column()
-    private val scroll = ScrollView(context).apply {
-        clipToPadding = false
-        isVerticalScrollBarEnabled = false
+    private val scroll = object : ScrollView(context) {
+        val edgeFade = BottomScrollFade(this)
+
+        init {
+            clipToPadding = false
+            isVerticalScrollBarEnabled = false
+        }
+
+        override fun dispatchDraw(canvas: Canvas) {
+            edgeFade.draw(canvas) { super.dispatchDraw(canvas) }
+        }
     }
     private val greeting = label(if (compact) 20f else 25f, bold = true)
     var onPlaybackPalette: (String, Bitmap) -> Unit = { _, _ -> }
@@ -78,7 +90,7 @@ internal class HomePage(
     }.apply {
         background = rounded(graphite, 25)
         clipToOutline = true
-        setOnClickListener { showPlayer() }
+        setOnClickListener { revealSeek() }
     }
     private val controls = column()
     private val status = label(9f, gold, true).apply { letterSpacing = .11f }
@@ -94,7 +106,10 @@ internal class HomePage(
         background = AppCompatResources.getDrawable(context, R.drawable.bg_player_play)
         imageTintList = ColorStateList.valueOf(carbon)
         scaleType = ImageView.ScaleType.CENTER
-        setOnClickListener { playback.togglePlayback() }
+        setOnClickListener {
+            revealSeek()
+            playback.togglePlayback()
+        }
     }
     private val seek = TaktoPortraitSeekBar(context, null).apply {
         max = 1000
@@ -111,6 +126,16 @@ internal class HomePage(
     }
     private val elapsed = label(10f)
     private val total = label(10f)
+    private var seekExpansion = 0f
+    private val seekTray = object : FrameLayout(context) {
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+            setMeasuredDimension(measuredWidth, (measuredHeight * seekExpansion).roundToInt())
+        }
+    }.apply { isVisible = false }
+    private var seekShown = false
+    private var seekAnimation: ValueAnimator? = null
+    private val hideSeek = Runnable { if (!dragging) setSeekShown(false) }
     private val welcome = column().apply {
         gravity = Gravity.CENTER
         addView(label(18f, bold = true).apply { setText(R.string.home_welcome) })
@@ -148,7 +173,7 @@ internal class HomePage(
         left.addView(card, LinearLayout.LayoutParams(-1, if (landscape) 0 else -2, if (landscape) 1f else 0f).apply {
             topMargin = dp(if (compact) 6 else 14)
         })
-        installCard()
+        installCard(showPlayer)
         sections.addView(recentSlot)
         sections.addView(rediscoverSlot)
         sections.addView(addedSlot)
@@ -170,7 +195,7 @@ internal class HomePage(
         renderPlayback(state)
     }
 
-    private fun installCard() {
+    private fun installCard(showPlayer: () -> Unit) {
         card.addView(playbackImage, LayoutParams(-1, -1))
         card.addView(View(context).apply {
             background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
@@ -184,36 +209,44 @@ internal class HomePage(
             addView(title)
             addView(artist)
             addView(quality)
+            setOnClickListener { showPlayer() }
         }
         controls.addView(LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
             addView(info, LinearLayout.LayoutParams(0, -2, 1f))
             addView(play, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginStart = dp(6) })
         })
-        controls.addView(seek, LinearLayout.LayoutParams(-1, dp(if (compact) 32 else 40)))
-        controls.addView(LinearLayout(context).apply {
-            addView(elapsed, LinearLayout.LayoutParams(0, -2, 1f))
-            addView(total)
-        })
+        seekTray.addView(column().apply {
+            addView(seek, LinearLayout.LayoutParams(-1, dp(if (compact) 32 else 40)))
+            addView(LinearLayout(context).apply {
+                addView(elapsed, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(total)
+            })
+        }, LayoutParams(-1, -2))
+        controls.addView(seekTray, LinearLayout.LayoutParams(-1, -2))
         seek.onSeekTouchReset = { seekMediaId = null }
         seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onStartTrackingTouch(bar: SeekBar) {
                 dragging = true
                 seekMediaId = state.mediaId
+                revealSeek()
             }
 
             override fun onStopTrackingTouch(bar: SeekBar) {
                 seekMediaId?.let { seekTo(it, bar.progress) }
                 dragging = false
                 seekMediaId = null
-                renderProgress()
+                revealSeek()
             }
 
             override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
                 if (!fromUser) return
                 if (dragging) {
                     if (seekMediaId == state.mediaId) elapsed.text = time(position(progress))
-                } else state.mediaId?.let { seekTo(it, progress) }
+                } else {
+                    state.mediaId?.let { seekTo(it, progress) }
+                    revealSeek()
+                }
             }
         })
     }
@@ -227,11 +260,68 @@ internal class HomePage(
     private fun duration() = state.durationMs?.takeIf { it > 0 } ?: track?.durationMs?.takeIf { it > 0 }
 
     fun show(visible: Boolean) {
+        if (isVisible == visible) return
         isVisible = visible
+        if (visible) revealSeek(animate = false) else resetSeek()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (isVisible) revealSeek(animate = false)
+    }
+
+    override fun onDetachedFromWindow() {
+        resetSeek()
+        super.onDetachedFromWindow()
+    }
+
+    private fun revealSeek(animate: Boolean = true) {
+        if (!isVisible || artId == null) return
+        setSeekShown(true, animate)
+        renderProgress()
+        removeCallbacks(hideSeek)
+        if (!dragging && isAttachedToWindow) postDelayed(hideSeek, 2_000L)
+    }
+
+    private fun resetSeek() {
+        removeCallbacks(hideSeek)
+        seekMediaId = null
+        dragging = false
+        setSeekShown(false, animate = false)
+    }
+
+    private fun setSeekShown(shown: Boolean, animate: Boolean = true) {
+        if (shown == seekShown && animate) return
+        seekShown = shown
+        seekAnimation?.cancel()
+        seekAnimation = null
+        seek.isEnabled = shown && state.canSeek && duration() != null
+        seekTray.importantForAccessibility = if (shown) IMPORTANT_FOR_ACCESSIBILITY_AUTO
+            else IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        val target = if (shown) 1f else 0f
+        if (!animate || !isAttachedToWindow || !card.isLaidOut) {
+            applySeekExpansion(target)
+            return
+        }
+        seekAnimation = ValueAnimator.ofFloat(seekExpansion, target).apply {
+            duration = 275L
+            interpolator = AccelerateDecelerateInterpolator()
+            addUpdateListener { applySeekExpansion(it.animatedValue as Float) }
+            start()
+        }
+    }
+
+    private fun applySeekExpansion(expansion: Float) {
+        if (seekExpansion == expansion) return
+        seekExpansion = expansion
+        seekTray.alpha = expansion
+        seekTray.isVisible = expansion > 0f
+        seekTray.requestLayout()
     }
 
     fun setFooterClearance(px: Int) {
         val footer = px
+        scroll.edgeFade.setClearance(footer)
         left.setPadding(side, side, side, if (landscape) footer + dp(8) else 0)
         sections.setPadding(if (landscape) 0 else side, if (landscape) side else 0, side, footer + dp(18))
     }
@@ -256,17 +346,21 @@ internal class HomePage(
         card.isFocusable = available
         controls.isVisible = available
         welcome.isVisible = !available
-        if (artId != id) {
+        val previousId = artId
+        val songChanged = previousId != id
+        if (songChanged) {
             artId = id
-            if (id == null) playbackImage.clear()
-            else playbackImage.bind(scope, 0) { size ->
+            if (id == null) {
+                playbackImage.clear()
+                resetSeek()
+            } else playbackImage.bind(scope, 0) { size ->
                 artwork.lookup(Uri.parse(id), size).also { result ->
                     if (artId == id) result.bitmap?.let { onPlaybackPalette(id, it) }
                 }
             }
         }
         if (!available) return
-        status.setText(if (update.isPlaying) R.string.home_now_playing else R.string.home_continue)
+        updateText(status, context.getString(if (update.isPlaying) R.string.home_now_playing else R.string.home_continue))
         updateText(title, update.title ?: context.getString(R.string.unknown_track))
         updateText(artist, update.artist ?: context.getString(R.string.unknown_artist))
         updateText(quality, audioQuality())
@@ -276,13 +370,13 @@ internal class HomePage(
             play.tag = playIcon
             play.contentDescription = context.getString(if (update.willPlay) R.string.home_pause else R.string.home_play)
         }
-        seek.isEnabled = update.canSeek && duration() != null
+        seek.isEnabled = seekShown && update.canSeek && duration() != null
         updateText(total, duration()?.let(::time) ?: context.getString(R.string.unknown_duration))
-        renderProgress()
+        if (songChanged) revealSeek(animate = previousId != null) else renderProgress()
     }
 
     fun renderProgress() {
-        if (dragging || !isVisible || artId == null) return
+        if (dragging || !isVisible || !seekShown || artId == null) return
         val position = (if (state.isPlaying) playback.positionMs(state.mediaId) else state.positionMs)
             .coerceAtLeast(0)
         val duration = duration()

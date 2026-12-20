@@ -12,12 +12,12 @@ import android.os.Bundle
 import android.provider.Settings
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
 import android.view.inputmethod.EditorInfo
-import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -30,6 +30,7 @@ import androidx.core.widget.doAfterTextChanged
 import androidx.media3.common.Player
 import com.takto.app.BuildConfig
 import com.takto.app.R
+import com.takto.app.databinding.SearchInputBinding
 import com.takto.app.playback.PlaybackConnection
 import com.takto.app.playback.PlaybackState
 import com.takto.app.ui.landscape.CassetteSettings
@@ -88,7 +89,6 @@ internal class SettingsPage(
     )
     private val ivory = context.getColor(R.color.takto_portrait_primary)
     private val champagne = context.getColor(R.color.player_champagne)
-    private val groupColor = context.getColor(R.color.player_graphite)
     private var page = Page.entries.firstOrNull { it.name == saved?.getString("settings.page") }
     private var query = saved?.getString("settings.query").orEmpty()
     private var rootPosition = saved?.getInt("settings.rootPosition") ?: 0
@@ -231,7 +231,8 @@ internal class SettingsPage(
         }, LinearLayout.LayoutParams(0, -2, 1f))
         frame.addView(title)
 
-        if (selected == null) frame.addView(searchField(), LinearLayout.LayoutParams(-1, -2).apply {
+        if (selected == null) frame.addView(searchField(frame), LinearLayout.LayoutParams(-1, dp(48)).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
             setMargins(dp(16), dp(4), dp(16), dp(12))
         })
 
@@ -281,30 +282,24 @@ internal class SettingsPage(
         }
     }
 
-    private fun searchField(): View = LinearLayout(context).apply {
-        gravity = Gravity.CENTER_VERTICAL
-        background = rounded(groupColor)
-        setPadding(dp(12), 0, dp(10), 0)
-        addView(icon(R.drawable.ic_nav_search), LinearLayout.LayoutParams(dp(20), dp(20)))
-        addView(EditText(context).apply {
-            setSingleLine()
-            setTextColor(ivory)
-            setHintTextColor(champagne)
-            setTextSize(14f)
+    private fun searchField(parent: LinearLayout): View {
+        val input = SearchInputBinding.inflate(LayoutInflater.from(context), parent, false)
+        input.query.apply {
             setHint(R.string.settings_search_hint)
-            background = null
             imeOptions = EditorInfo.IME_ACTION_SEARCH or EditorInfo.IME_FLAG_NO_EXTRACT_UI or
                 EditorInfo.IME_FLAG_NO_FULLSCREEN
-            minHeight = dp(48)
-            setPadding(dp(8), dp(4), dp(4), dp(4))
             setText(query)
             setSelection(length())
             doAfterTextChanged {
                 query = it.toString()
+                input.clear.isVisible = query.isNotEmpty()
                 drawResults()
                 scroll?.scrollTo(0, 0)
             }
-        }, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        input.clear.isVisible = query.isNotEmpty()
+        input.clear.setOnClickListener { input.query.text.clear() }
+        return input.root
     }
 
     private fun drawResults() {
@@ -533,6 +528,16 @@ internal class SettingsPage(
             val params = frame.layoutParams as LayoutParams
             if (params.width != wanted || params.gravity != gravity) {
                 frame.layoutParams = LayoutParams(wanted, -1, gravity)
+            }
+            frame.findViewById<View>(R.id.search_pill)?.let { field ->
+                val fieldParams = field.layoutParams as LinearLayout.LayoutParams
+                val limit = dp(480)
+                val fieldWidth = if (widthForLayout - fieldParams.leftMargin - fieldParams.rightMargin > limit)
+                    limit else LayoutParams.MATCH_PARENT
+                if (fieldParams.width != fieldWidth) {
+                    fieldParams.width = fieldWidth
+                    field.layoutParams = fieldParams
+                }
             }
         }
     }

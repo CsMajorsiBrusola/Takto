@@ -409,7 +409,6 @@ internal class CollectionPresenter(
                 // Extend the Settings viewport inside its slot while the footer keeps its normal layout.
                 settings.updateLayoutParams<FrameLayout.LayoutParams> { bottomMargin = -ui.footer.height }
                 settings.setFooterClearance(ui.footer.height)
-                home.updateLayoutParams<FrameLayout.LayoutParams> { bottomMargin = -ui.footer.height }
                 home.setFooterClearance(ui.footer.height)
                 ui.trackList.setBottomClearance(ui.footer.height)
                 browseList?.setFooterClearance(ui.footer.height)
@@ -531,7 +530,7 @@ internal class CollectionPresenter(
         val tracklist = ui.libraryStage.isVisible && ui.detail.isVisible
         val stageOverlap = if (extendBrowse || tracklist) ui.footer.height else 0
         ui.libraryStage.setFooterOverlap(stageOverlap, extendBrowse)
-        val overlap = if (global.isVisible) ui.footer.height else stageOverlap
+        val overlap = if (global.isVisible || homeSlot.isVisible) ui.footer.height else stageOverlap
         val params = ui.footer.layoutParams as LinearLayout.LayoutParams
         // Cancel the footer's layout footprint so the full scrolling surface is touchable below it.
         if (params.topMargin != -overlap) {

@@ -18,6 +18,7 @@ import androidx.lifecycle.findViewTreeLifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import com.takto.app.R
 import com.takto.app.playback.LocalArtwork
+import com.takto.app.ui.BottomScrollFade
 import com.takto.app.ui.MetadataTextView
 import kotlin.math.roundToInt
 
@@ -27,6 +28,7 @@ internal class LibraryBrowseList(
     private val artwork: LocalArtwork,
     onOpen: (Album) -> Unit
 ) : GridView(context) {
+    private val edgeFade = BottomScrollFade(this)
     private fun dp(value: Int) = (resources.displayMetrics.density * value).roundToInt()
     private val cassette = CassetteFrame(context)
     private val gap = resources.getDimensionPixelSize(R.dimen.footer_pill_gap)
@@ -93,10 +95,15 @@ internal class LibraryBrowseList(
     }
 
     fun setFooterClearance(height: Int) {
+        edgeFade.setClearance(height)
         val bottom = gap + height
         if (paddingBottom != bottom) {
             setPadding(paddingLeft, paddingTop, paddingRight, bottom)
         }
+    }
+
+    override fun dispatchDraw(canvas: Canvas) {
+        edgeFade.draw(canvas) { super.dispatchDraw(canvas) }
     }
 
     fun submit(items: List<Album>, focusKey: String?) {
