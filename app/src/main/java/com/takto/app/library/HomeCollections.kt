@@ -14,6 +14,7 @@ internal data class RecentlyAddedPreview(
 internal data class HomeCollections(
     val recent: List<Album> = emptyList(),
     val rediscover: Album? = null,
+    val hasListeningHistory: Boolean = false,
 )
 
 internal class HomeCollectionSelector(private val preferences: SharedPreferences) {
@@ -45,7 +46,7 @@ internal class HomeCollectionSelector(private val preferences: SharedPreferences
         }
 
         val rediscover = rediscover(index, lastPlayed, recent.keys, currentTrackUri, day)
-        return HomeCollections(recent.values.toList(), rediscover)
+        return HomeCollections(recent.values.toList(), rediscover, hasListeningHistory = history.isNotEmpty())
     }
 
     private fun rediscover(

@@ -204,8 +204,12 @@ internal class CollectionPresenter(
             state?.fullAlbumIndex?.albumFor(uri)?.tracks?.firstOrNull { it.uri == uri }
         }
         val waitingForLibrary = state?.let { it.hasPermission && it.isLoading && it.tracks.isEmpty() } == true
+        val waitingForHistory = state?.let { it.hasPermission && !it.hasError && !homeHistoryReady } == true
+        val firstListen = state?.let { it.hasPermission && it.fullAlbumIndex != null && it.tracks.isNotEmpty() } == true &&
+            homeHistoryReady && !homeHistoryUnavailable && !homeCollections.hasListeningHistory
         home.renderPlayback(player, track, loading = id == null && !player.hasPlaybackError &&
-            !player.connectionFailed && (!player.isConnected || waitingForLibrary))
+            !player.connectionFailed && (!player.isConnected || waitingForLibrary || waitingForHistory),
+            firstListen = firstListen)
         updateHomeBackdrop(player)
     }
 
@@ -318,9 +322,13 @@ internal class CollectionPresenter(
                 }
                 Triple(collections, state.fullAlbumIndex != null, recent.isFailure)
             }.distinctUntilChanged().collect { (sections, ready, unavailable) ->
+                val playbackCardChanged = homeHistoryReady != (ready || unavailable) ||
+                    homeHistoryUnavailable != unavailable ||
+                    homeCollections.hasListeningHistory != sections.hasListeningHistory
                 homeCollections = sections
                 homeHistoryReady = ready || unavailable
                 homeHistoryUnavailable = unavailable
+                if (playbackCardChanged) renderHomePlayback(playback.state.value)
                 renderHomeSections(model.state.value)
             }
         }

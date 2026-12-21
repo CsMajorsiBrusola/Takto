@@ -176,6 +176,34 @@ internal class HomePage(
             setOnClickListener { openLibrary() }
         }, LinearLayout.LayoutParams(-2, dp(48)).apply { topMargin = dp(12) })
     }
+    private val firstListenCard = LinearLayout(context).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(dp(12), 0, dp(12), dp(if (compact) 5 else 10))
+        addView(column().apply {
+            addView(ImageView(context).apply {
+                setImageResource(R.drawable.ic_home_headphones)
+                alpha = .65f
+                importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+            }, LinearLayout.LayoutParams(dp(20), dp(20)).apply { bottomMargin = dp(4) })
+            addView(label(if (compact) 15f else 17f, ivory, bold = true).apply {
+                setText(R.string.home_first_listen)
+                setSingleLine(false)
+            })
+            addView(label(12f, ivory).apply {
+                setText(R.string.home_first_listen_subtitle)
+                setSingleLine(false)
+            })
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        addView(ImageButton(context).apply {
+            background = AppCompatResources.getDrawable(context, R.drawable.bg_player_play)?.mutate()
+            backgroundTintList = ColorStateList.valueOf(gold)
+            imageTintList = ColorStateList.valueOf(carbon)
+            setImageResource(R.drawable.ic_player_play)
+            scaleType = ImageView.ScaleType.CENTER
+            contentDescription = context.getString(R.string.home_open_library)
+            setOnClickListener { openLibrary() }
+        }, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginStart = dp(6) })
+    }
     private val pendingHero = column().apply {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         setPadding(dp(12), 0, dp(12), dp(14))
@@ -246,6 +274,7 @@ internal class HomePage(
                 intArrayOf(0x15000000, 0x58000000, 0xe9000000.toInt()))
         }, LayoutParams(-1, -1))
         card.addView(welcome, LayoutParams(-1, -1))
+        card.addView(firstListenCard, LayoutParams(-1, -2, Gravity.BOTTOM))
         card.addView(pendingHero, LayoutParams(-1, -2, Gravity.BOTTOM))
         card.addView(controls, LayoutParams(-1, -2, Gravity.BOTTOM))
         controls.setPadding(dp(12), 0, dp(12), dp(if (compact) 5 else 10))
@@ -451,7 +480,12 @@ internal class HomePage(
         updateText(greeting, greetingText)
     }
 
-    fun renderPlayback(update: PlaybackState, currentTrack: Track? = null, loading: Boolean = false) {
+    fun renderPlayback(
+        update: PlaybackState,
+        currentTrack: Track? = null,
+        loading: Boolean = false,
+        firstListen: Boolean = false,
+    ) {
         updateSeekPlayback(update)
         state = update
         track = currentTrack
@@ -465,7 +499,8 @@ internal class HomePage(
         }
         controls.isVisible = available
         pendingHero.isVisible = !available && loading
-        welcome.isVisible = !available && !loading
+        welcome.isVisible = !available && !loading && !firstListen
+        firstListenCard.isVisible = !available && !loading && firstListen
         syncSkeletonPulse()
         val previousId = artId
         val songChanged = previousId != id
