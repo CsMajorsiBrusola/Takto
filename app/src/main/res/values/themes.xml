@@ -6,7 +6,9 @@
         <item name="colorSurface">@color/player_carbon</item>
         <item name="colorOnSurface">@color/player_text</item>
         <item name="android:fontFamily">sans-serif</item>
-        <item name="android:windowBackground">@color/player_background</item>
+        <item name="android:windowBackground">#111111</item>
+        <item name="android:windowSplashScreenBackground" xmlns:tools="http://schemas.android.com/tools" tools:targetApi="31">#111111</item>
+        <item name="android:windowSplashScreenAnimatedIcon" xmlns:tools="http://schemas.android.com/tools" tools:targetApi="31">@drawable/takto_launch</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>

@@ -42,6 +42,8 @@ import kotlin.time.Duration.Companion.milliseconds
 
 class MainActivity : AppCompatActivity() {
     companion object {
+        private var hasOpened = false
+
         internal const val EXTRA_SHOW_PLAYER = "com.takto.app.SHOW_PLAYER"
         private const val STATE_SHOW_PLAYER = "show_player"
     }
@@ -160,9 +162,55 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
-        if (!showingPlayer.value && BuildConfig.BUILD_TYPE != "instrumentation") {
-            PreferredName(this).showOnFirstLaunch(this)
+        if (BuildConfig.BUILD_TYPE != "instrumentation") {
+            val firstLaunch = !hasOpened && savedInstanceState == null &&
+                intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_LAUNCHER)
+            hasOpened = true
+            if (firstLaunch && !showingPlayer.value) {
+                val logo = LaunchLogo(this)
+                launchLogo = logo
+                addContentView(logo, android.view.ViewGroup.LayoutParams(-1, -1))
+                if (Build.VERSION.SDK_INT >= 31) {
+                    splashScreen.setOnExitAnimationListener { splash ->
+                        splash.remove()
+                        if (launchLogo === logo) logo.play(::finishLaunch)
+                    }
+                } else {
+                    logo.post { if (launchLogo === logo) logo.play(::finishLaunch) }
+                }
+            }
+            promptPending = !showingPlayer.value
         }
+    }
+
+    private var launchLogo: LaunchLogo? = null
+    private var promptPending = false
+
+    private var resumedForPrompt = false
+
+    override fun onPause() {
+        resumedForPrompt = false
+        super.onPause()
+    }
+
+    override fun onPostResume() {
+        super.onPostResume()
+        resumedForPrompt = true
+        if (launchLogo == null) showPendingPrompt()
+    }
+
+    private fun finishLaunch() {
+        val logo = launchLogo ?: return
+        launchLogo = null
+        (logo.parent as? android.view.ViewGroup)?.removeView(logo)
+        showPendingPrompt()
+    }
+
+    private fun showPendingPrompt() {
+        if (!promptPending || isFinishing || isDestroyed || showingPlayer.value ||
+            !resumedForPrompt) return
+        promptPending = false
+        PreferredName(this).showOnFirstLaunch(this)
     }
 
     override fun onStart() {
@@ -179,7 +227,10 @@ class MainActivity : AppCompatActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (intent.getBooleanExtra(EXTRA_SHOW_PLAYER, false)) showPlayer(true)
+        if (intent.getBooleanExtra(EXTRA_SHOW_PLAYER, false)) {
+            showPlayer(true)
+            finishLaunch()
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -226,6 +277,7 @@ class MainActivity : AppCompatActivity() {
         ContextCompat.checkSelfPermission(this, audioPermission) == PackageManager.PERMISSION_GRANTED
 
     override fun onStop() {
+        finishLaunch()
         collection.setActive(false)
         player.setActive(false)
         super.onStop()
