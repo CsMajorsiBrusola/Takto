@@ -69,7 +69,8 @@ class MainActivity : AppCompatActivity() {
     private val permissionRequest = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
-        library.refresh(granted, userRequested = true)
+        library.refresh(granted, userRequested = setup == null)
+        setup?.permissionResult(granted)
         if (granted) playback.retrySessionRestore()
     }
 
@@ -138,6 +139,7 @@ class MainActivity : AppCompatActivity() {
                 launch {
                     combine(library.state, playback.state, ::Pair).collect { (libraryState, playbackState) ->
                         collection.render(libraryState, playbackState)
+                        setup?.renderScan(libraryState)
                         if (showingPlayer.value) player.render(playbackState)
                     }
                 }
@@ -163,6 +165,17 @@ class MainActivity : AppCompatActivity() {
             }
         }
         if (BuildConfig.BUILD_TYPE != "instrumentation") {
+            if (!showingPlayer.value && !PreferredName(this).completed) {
+                val intro = FirstLaunch(this, savedInstanceState, ::hasAudioPermission,
+                    request = { permissionRequest.launch(audioPermission) },
+                    scan = { setup?.renderScan(library.state.value) },
+                    done = ::closeSetup)
+                setup = intro
+                binding.root.importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                addContentView(intro, android.view.ViewGroup.LayoutParams(-1, -1))
+                onBackPressedDispatcher.addCallback(this, intro.back)
+                intro.start()
+            }
             val firstLaunch = !hasOpened && savedInstanceState == null &&
                 intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_LAUNCHER)
             hasOpened = true
@@ -171,6 +184,7 @@ class MainActivity : AppCompatActivity() {
                 launchLogo = logo
                 addContentView(logo, android.view.ViewGroup.LayoutParams(-1, -1))
                 if (Build.VERSION.SDK_INT >= 31) {
+                    logo.postDelayed({ if (launchLogo === logo) finishLaunch() }, 2200L)
                     splashScreen.setOnExitAnimationListener { splash ->
                         splash.remove()
                         if (launchLogo === logo) logo.play(::finishLaunch)
@@ -179,38 +193,26 @@ class MainActivity : AppCompatActivity() {
                     logo.post { if (launchLogo === logo) logo.play(::finishLaunch) }
                 }
             }
-            promptPending = !showingPlayer.value
+
         }
     }
 
     private var launchLogo: LaunchLogo? = null
-    private var promptPending = false
+    private var setup: FirstLaunch? = null
 
-    private var resumedForPrompt = false
-
-    override fun onPause() {
-        resumedForPrompt = false
-        super.onPause()
-    }
-
-    override fun onPostResume() {
-        super.onPostResume()
-        resumedForPrompt = true
-        if (launchLogo == null) showPendingPrompt()
+    private fun closeSetup() {
+        val intro = setup ?: return
+        setup = null
+        intro.back.remove()
+        (intro.parent as? android.view.ViewGroup)?.removeView(intro)
+        binding.root.importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+        ViewCompat.requestApplyInsets(binding.root)
     }
 
     private fun finishLaunch() {
         val logo = launchLogo ?: return
         launchLogo = null
         (logo.parent as? android.view.ViewGroup)?.removeView(logo)
-        showPendingPrompt()
-    }
-
-    private fun showPendingPrompt() {
-        if (!promptPending || isFinishing || isDestroyed || showingPlayer.value ||
-            !resumedForPrompt) return
-        promptPending = false
-        PreferredName(this).showOnFirstLaunch(this)
     }
 
     override fun onStart() {
@@ -228,12 +230,14 @@ class MainActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.getBooleanExtra(EXTRA_SHOW_PLAYER, false)) {
+            closeSetup()
             showPlayer(true)
             finishLaunch()
         }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
+        setup?.save(outState)
         collection.save(outState)
         outState.putBoolean(STATE_SHOW_PLAYER, showingPlayer.value)
         super.onSaveInstanceState(outState)

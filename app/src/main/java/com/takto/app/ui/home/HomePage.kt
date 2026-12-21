@@ -235,7 +235,7 @@ internal class HomePage(
         }
         addView(topScrim, LayoutParams(-1, 0, Gravity.TOP))
         setFooterClearance(0)
-        setGreeting("Stranger", -1)
+        setGreeting("", -1)
         renderPlayback(state, loading = true)
     }
 
@@ -419,6 +419,19 @@ internal class HomePage(
         if (landscape) left.setPadding(side, side + inset, side, left.paddingBottom)
     }
 
+    private var access: Boolean? = null
+    private val browseLibrary = openLibrary
+
+    fun musicAccess(allowed: Boolean, request: () -> Unit) {
+        if (access == allowed) return
+        access = allowed
+        (welcome.getChildAt(1) as Button).apply {
+            setText(if (allowed) R.string.home_open_library else R.string.setup_allow)
+            setOnClickListener { if (allowed) browseLibrary() else request() }
+        }
+        addedSlot.isVisible = allowed
+    }
+
     fun setGreeting(name: String, hour: Int) {
         val format = when (hour) {
             in 5..11 -> R.string.home_morning
@@ -427,7 +440,15 @@ internal class HomePage(
             in 0..4, in 22..23 -> R.string.home_late
             else -> R.string.home_hello
         }
-        updateText(greeting, context.getString(format, name))
+        val greetingText = if (name.isNotBlank()) context.getString(format, name) else {
+            context.getString(when (hour) {
+                in 5..11 -> R.string.setup_generic_morning
+                in 12..17 -> R.string.setup_generic_afternoon
+                in 18..23, in 0..4 -> R.string.setup_generic_evening
+                else -> R.string.setup_generic_hello
+            })
+        }
+        updateText(greeting, greetingText)
     }
 
     fun renderPlayback(update: PlaybackState, currentTrack: Track? = null, loading: Boolean = false) {
@@ -501,6 +522,8 @@ internal class HomePage(
         addedUnavailable: Boolean = false,
         historyUnavailable: Boolean = false,
     ) {
+        recentSlot.isVisible = recent.isNotEmpty() || historyLoading
+        rediscoverSlot.isVisible = rediscover != null || historyLoading
         val historyChanged = this.historyLoading != historyLoading || this.historyUnavailable != historyUnavailable
         this.historyLoading = historyLoading
         this.historyUnavailable = historyUnavailable

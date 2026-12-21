@@ -1,0 +1,30 @@
+<resources>
+    <string name="setup_allow">Allow music access</string>
+    <string name="setup_welcome">Physical media\nin the digital age.</string>
+    <string name="setup_intro">Your music, in your hands.\nOffline, private, and yours.</string>
+    <string name="setup_start">Get started</string>
+    <string name="setup_agree">By continuing, you agree to our</string>
+    <string name="setup_name">What should\nwe call you?</string>
+    <string name="setup_personal">Make Takto feel a little more yours.</string>
+    <string name="setup_input">Preferred name</string>
+    <string name="setup_hint">You can change this anytime in Settings.</string>
+    <string name="setup_next">Continue</string>
+    <string name="setup_skip">Skip for now</string>
+    <string name="setup_music">Let\'s find\nyour music.</string>
+    <string name="setup_reason">Allow Takto to find and play the music stored on your device.</string>
+    <string name="setup_local">Your music stays on your device.</string>
+    <string name="setup_later">Maybe later</string>
+    <string name="setup_finding">Finding your music.</string>
+    <string name="setup_wait">We\'re getting your library ready.</string>
+    <string name="setup_background">Continue in background</string>
+    <string name="setup_back">Back</string>
+    <string name="setup_count">Songs found · %1$d</string>
+    <string name="setup_empty">No music found on this device.</string>
+    <string name="setup_error">Could not finish scanning. Try again in Library.</string>
+    <string name="setup_home">Go to Home</string>
+    <string name="setup_arrow" translatable="false">‹</string>
+    <string name="setup_generic_morning">Good morning.</string>
+    <string name="setup_generic_afternoon">Good afternoon.</string>
+    <string name="setup_generic_evening">Good evening.</string>
+    <string name="setup_generic_hello">Hello.</string>
+</resources>

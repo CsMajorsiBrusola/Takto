@@ -2,7 +2,6 @@ package com.takto.app.ui.personalization
 
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.appcompat.app.AppCompatActivity
 import com.takto.app.R
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.callbackFlow
@@ -31,16 +30,7 @@ internal class PreferredName(private val context: Context) {
         }.apply()
     }
 
-    @Suppress("DEPRECATION")
-    fun showOnFirstLaunch(activity: AppCompatActivity) {
-        if (preferences.getBoolean(ONBOARDING_COMPLETED, false)) return
-        val installed = context.packageManager.getPackageInfo(context.packageName, 0)
-        if (installed.firstInstallTime != installed.lastUpdateTime) {
-            preferences.edit().putBoolean(ONBOARDING_COMPLETED, true).apply()
-            return
-        }
-        PreferredNameDialog.show(activity, onboarding = true)
-    }
+    val completed: Boolean get() = preferences.getBoolean(ONBOARDING_COMPLETED, false)
 
     private companion object {
         const val NAME = "preferred_name"

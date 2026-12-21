@@ -248,6 +248,7 @@ internal class CollectionPresenter(
         val preview = model.recentlyAddedPreview.value.takeIf { state.hasPermission }
         val firstScan = state.isLoading && state.tracks.isEmpty() && !state.hasError
         val ready = state.hasPermission && state.fullAlbumIndex != null
+        home.musicAccess(state.hasPermission, refresh)
         home.renderCollections(
             homeCollections.recent.takeIf { ready }.orEmpty(),
             homeCollections.rediscover.takeIf { ready },
@@ -289,7 +290,7 @@ internal class CollectionPresenter(
             launch {
                 combine(preferredName.changes, clock.map {
                     Calendar.getInstance().apply { timeInMillis = it }.get(Calendar.HOUR_OF_DAY)
-                }.distinctUntilChanged(), ::Pair).collect { (name, hour) -> home.setGreeting(name, hour) }
+                }.distinctUntilChanged(), ::Pair).collect { (_, hour) -> home.setGreeting(preferredName.value.orEmpty(), hour) }
             }
             launch {
                 model.recentlyAddedPreview.collect {
