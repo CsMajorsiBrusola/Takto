@@ -66,7 +66,7 @@ class HomeAddedPreviewTest {
                     )
                     val footerHeight = dp(68)
                     home.setFooterClearance(footerHeight)
-                    home.renderCollections(emptyList(), null, tracks)
+                    home.renderCollections(emptyList(), null, tracks.take(5), hasMoreAdded = true)
                     home.measure(View.MeasureSpec.makeMeasureSpec(dp(width), View.MeasureSpec.EXACTLY),
                         View.MeasureSpec.makeMeasureSpec(dp(height), View.MeasureSpec.EXACTLY))
                     home.layout(0, 0, dp(width), dp(height))
@@ -92,13 +92,13 @@ class HomeAddedPreviewTest {
         val application = InstrumentationRegistry.getInstrumentation().targetContext
             .applicationContext as TaktoApplication
         val previous = application.instrumentationAudioItems
-        val fixtures = (1..7).map { index ->
+        val fixtures = (1..55).map { index ->
             val title = "Added fixture $index"
             TrackEntity(
                 volume = "takto-test", mediaStoreId = index.toLong(),
                 contentUri = "content://media/external/audio/media/901$index",
                 indexed = IndexedTrackMetadata(title = title, album = "Added fixtures"),
-                title = title, album = "Added fixtures", dateAddedSeconds = index.toLong(),
+                title = title, album = "Added fixtures", dateAddedSeconds = index.toLong() / 2,
             )
         }
         application.instrumentationAudioItems = fixtures
@@ -121,6 +121,13 @@ class HomeAddedPreviewTest {
                     if (!opened) SystemClock.sleep(32)
                 }
                 assertTrue("Recently Added should expose See all", opened)
+                val detailDeadline = SystemClock.elapsedRealtime() + 5_000
+                var detailShown = false
+                while (!detailShown && SystemClock.elapsedRealtime() < detailDeadline) {
+                    scenario.onActivity { detailShown = it.findViewById<View>(R.id.detail).isShown }
+                    if (!detailShown) SystemClock.sleep(32)
+                }
+                assertTrue("See all should open the loaded tracklist", detailShown)
                 scenario.onActivity { activity ->
                     val ui = ScreenLibraryBinding.bind(activity.findViewById(R.id.library_screen))
                     assertTrue(ui.navHome.isSelected)
@@ -129,7 +136,10 @@ class HomeAddedPreviewTest {
                     val shown = (ui.trackList.headerViewsCount until ui.trackList.count).map { index ->
                         (ui.trackList.getItemAtPosition(index) as Track).metadata.title
                     }
-                    assertEquals(fixtures.asReversed().map { it.title }, shown)
+                    val newest = fixtures.sortedWith(compareByDescending<TrackEntity> { it.dateAddedSeconds }
+                        .thenBy { it.contentUri })
+                    assertEquals(newest.take(50).map { it.title }, shown)
+                    assertEquals(fixtures.size, ViewModelProvider(activity)[LibraryViewModel::class.java].state.value.tracks.size)
                     ui.trackBack.performClick()
                     assertTrue(ui.navHome.isSelected)
                     assertTrue(ui.root.descendants().filterIsInstance<Button>().any {
@@ -143,6 +153,43 @@ class HomeAddedPreviewTest {
         }
     }
 
+    @Test fun grantedEmptyLibraryShowsTheHomeEmptyState() {
+        val application = InstrumentationRegistry.getInstrumentation().targetContext
+            .applicationContext as TaktoApplication
+        val previous = application.instrumentationAudioItems
+        application.instrumentationAudioItems = emptyList()
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                scenario.onActivity { ViewModelProvider(it)[LibraryViewModel::class.java].refresh(true) }
+                val deadline = SystemClock.elapsedRealtime() + 5_000
+                var shown = false
+                while (!shown && SystemClock.elapsedRealtime() < deadline) {
+                    scenario.onActivity { activity ->
+                        val state = ViewModelProvider(activity)[LibraryViewModel::class.java].state.value
+                        val root = activity.findViewById<View>(R.id.library_screen)
+                        val empty = root.descendants().filterIsInstance<TextView>().firstOrNull {
+                            it.isShown && it.text == activity.getText(R.string.home_added_empty)
+                        }
+                        if (state.hasPermission && !state.isLoading && empty != null) {
+                            assertTrue(state.tracks.isEmpty())
+                            assertFalse(root.descendants().filterIsInstance<Button>().any {
+                                it.isShown && it.text == activity.getText(R.string.home_see_all)
+                            })
+                            assertTrue((empty.parent as View).descendants().filterIsInstance<Button>().any {
+                                it.isShown && it.text == activity.getText(R.string.home_open_library)
+                            })
+                            shown = true
+                        }
+                    }
+                    if (!shown) SystemClock.sleep(32)
+                }
+                assertTrue("Granted empty library should show the Recently Added empty state", shown)
+            }
+        } finally {
+            application.instrumentationAudioItems = previous
+            runBlocking { application.libraryRepository.refresh(force = true) }
+        }
+    }
     private fun assertHomeScrollReachesFooter(ui: ScreenLibraryBinding) {
         val home = ui.root.descendants().filterIsInstance<HomePage>().single { it.isShown }
         val homeSlot = home.parent as View
@@ -182,7 +229,7 @@ class HomeAddedPreviewTest {
         }
     }
 
-    @Test fun showsFiveTracksVerticallyAndDispatchesActionsAgainstFullOrder() {
+    @Test fun showsFiveTracksVerticallyAndDispatchesActionsAgainstPreviewOrder() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.runOnMainSync {
             val configuration = Configuration(instrumentation.targetContext.resources.configuration).apply {
@@ -208,7 +255,7 @@ class HomeAddedPreviewTest {
                     onAddedActions = { _, track -> overflow = track },
                     openAdded = { opened = it }, saved = null,
                 )
-                home.renderCollections(emptyList(), null, tracks)
+                home.renderCollections(emptyList(), null, tracks.take(5), hasMoreAdded = true)
                 fun dp(value: Int) = (context.resources.displayMetrics.density * value).roundToInt()
                 home.measure(View.MeasureSpec.makeMeasureSpec(dp(390), View.MeasureSpec.EXACTLY),
                     View.MeasureSpec.makeMeasureSpec(dp(840), View.MeasureSpec.EXACTLY))
@@ -220,12 +267,12 @@ class HomeAddedPreviewTest {
                 val rows = titles.map { (it.parent as ViewGroup).parent as ViewGroup }
                 assertTrue(rows.zipWithNext().all { (before, after) -> before.top < after.top })
                 rows[2].performClick()
-                assertEquals(tracks to 2, played)
+                assertEquals(tracks.take(5) to 2, played)
                 rows[3].descendants().filterIsInstance<ImageButton>().single().performClick()
                 assertEquals(tracks[3], overflow)
                 views.filterIsInstance<Button>().single { it.text == context.getText(R.string.home_see_all) }
                     .performClick()
-                assertEquals(tracks, opened)
+                assertEquals(tracks.take(5), opened)
             } finally {
                 scope.cancel()
             }

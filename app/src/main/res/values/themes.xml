@@ -7,8 +7,8 @@
         <item name="colorOnSurface">@color/player_text</item>
         <item name="android:fontFamily">sans-serif</item>
         <item name="android:windowBackground">@color/player_background</item>
-        <item name="android:statusBarColor">@color/player_background</item>
-        <item name="android:navigationBarColor">@color/player_background</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
 
     <style name="PlayerIcon">

@@ -23,8 +23,13 @@ import kotlinx.coroutines.launch
 /** Composites the scrolling header artwork over the track picker's solid surface. */
 internal class ImmersiveTrackArtwork(context: Context, attrs: AttributeSet) : View(context, attrs) {
     private val carbon = context.getColor(R.color.takto_portrait_surface)
+    var onSurfaceColorChanged: (Int) -> Unit = {}
     var surfaceColor = carbon
-        private set
+        private set(value) {
+            if (field == value) return
+            field = value
+            onSurfaceColorChanged(value)
+        }
     private val imagePaint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val shade = Paint()
     private val destination = RectF()

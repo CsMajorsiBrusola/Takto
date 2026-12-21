@@ -31,6 +31,13 @@ internal class LibraryBackdrop(private val context: Context) : Drawable() {
     private var centerX: Float? = null
     private var centerY: Float? = null
 
+    val topTint: Int
+        get() = when (target.style) {
+            LibraryBackgroundStyle.GRADIENT -> ColorUtils.blendARGB(target.first, target.second, .35f)
+            LibraryBackgroundStyle.AMBIENT_GLOW -> CARBON_COLOR
+            else -> target.first
+        }
+
     fun show(appearance: LibraryAppearance, palette: ArtworkPalette?, animate: Boolean = true) {
         val next = surface(appearance, palette)
         if (next == target) {

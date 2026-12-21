@@ -8,6 +8,7 @@ import com.takto.app.library.db.TrackEntity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
@@ -27,6 +28,18 @@ internal class LibraryRepository(
 
     val tracks = trackDao.observeAll()
         .map { entries -> entries.map(TrackEntity::toTrack) }
+        .flowOn(Dispatchers.Default)
+
+    fun observeRecentlyAddedPreview() = trackDao.observeRecentlyAddedPreview()
+        .map { rows ->
+            RecentlyAddedPreview(rows.map { it.track.toTrack() }, rows.firstOrNull()?.hasMore == true)
+        }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
+
+    fun observeRecentlyAddedTracklist() = trackDao.observeRecentlyAddedTracklist()
+        .map { entries -> entries.map(TrackEntity::toTrack) }
+        .distinctUntilChanged()
         .flowOn(Dispatchers.Default)
 
     suspend fun refresh(force: Boolean) = scanLock.withLock {

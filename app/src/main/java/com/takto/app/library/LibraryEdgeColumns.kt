@@ -1,0 +1,86 @@
+package com.takto.app.library
+
+import android.content.Context
+import android.util.AttributeSet
+import android.view.View
+import android.widget.LinearLayout
+import androidx.core.view.isVisible
+import com.takto.app.R
+import com.takto.app.ui.TopScrollScrim
+import kotlin.math.roundToInt
+
+internal abstract class EdgeColumn(context: Context, attrs: AttributeSet) : LinearLayout(context, attrs) {
+    private val scrim = TopScrollScrim(context)
+    protected abstract val header: View
+    protected abstract val body: View
+    protected abstract val floats: Boolean
+    protected abstract fun clearBodyTop(pixels: Int)
+
+    override fun onFinishInflate() {
+        super.onFinishInflate()
+        clipToPadding = false
+        header.translationZ = 2f
+        scrim.translationZ = 1f
+        addView(scrim, LayoutParams(LayoutParams.MATCH_PARENT, 0))
+    }
+
+    fun setScrimColor(color: Int) = scrim.setColor(color)
+
+    fun setTopEdge(top: Int, color: Int) {
+        if (paddingTop != top) setPadding(paddingLeft, top, paddingRight, paddingBottom)
+        scrim.setColor(color)
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        if (!floats) {
+            clearBodyTop(0)
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+            return
+        }
+        val width = MeasureSpec.getSize(widthMeasureSpec)
+        val height = MeasureSpec.getSize(heightMeasureSpec)
+        val contentWidth = exact((width - paddingLeft - paddingRight).coerceAtLeast(0))
+        header.measure(contentWidth, MeasureSpec.makeMeasureSpec(height, MeasureSpec.AT_MOST))
+        val clearance = paddingTop + header.measuredHeight
+        clearBodyTop(clearance)
+        body.measure(contentWidth, exact((height - paddingBottom).coerceAtLeast(0)))
+        val fade = (20 * resources.displayMetrics.density).roundToInt()
+        scrim.measure(exact(width), exact(clearance + fade))
+        setMeasuredDimension(width, height)
+    }
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        if (!floats) {
+            super.onLayout(changed, left, top, right, bottom)
+            return
+        }
+        header.layout(paddingLeft, paddingTop, width - paddingRight, paddingTop + header.measuredHeight)
+        body.layout(paddingLeft, 0, width - paddingRight, body.measuredHeight)
+        scrim.layout(0, 0, width, scrim.measuredHeight)
+    }
+
+    private fun exact(value: Int) = MeasureSpec.makeMeasureSpec(value, MeasureSpec.EXACTLY)
+}
+
+internal class BrowseEdgeColumn(context: Context, attrs: AttributeSet) : EdgeColumn(context, attrs) {
+    override val header by lazy { findViewById<View>(R.id.heading) }
+    override val body by lazy { findViewById<LibraryCoverGroup>(R.id.cover_group) }
+    private val results get() = (body.getChildAt(body.childCount - 1) as? LibraryBrowseList)
+    private val message by lazy { findViewById<View>(R.id.message) }
+    override val floats get() = !message.isVisible && body.isVisible && results?.isVisible == true
+
+    override fun clearBodyTop(pixels: Int) {
+        results?.setHeaderClearance(pixels)
+    }
+}
+
+internal class TrackEdgeColumn(context: Context, attrs: AttributeSet) : EdgeColumn(context, attrs) {
+    override val header by lazy { findViewById<View>(R.id.track_header) }
+    override val body by lazy { findViewById<TrackSelectionLayout>(R.id.track_selection) }
+    override val floats get() = true
+
+    override fun clearBodyTop(pixels: Int) {
+        body.headerClearance = pixels
+    }
+}
+

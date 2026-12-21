@@ -17,6 +17,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -158,6 +159,29 @@ class TrackDaoTest {
         }
     }
 
+    @Test
+    fun recentlyAddedLimitsResultsWithoutRemovingOtherLibraryTracks() = runBlocking {
+        val tracks = (1L..55L).map { id -> track(id).copy(dateAddedSeconds = 1 + id / 2) }
+        val unknown = listOf(track(101), track(102).copy(dateAddedSeconds = 0))
+        dao.upsertBatch(tracks.take(3) + unknown)
+        var preview = dao.observeRecentlyAddedPreview().first()
+        assertEquals(3, preview.size)
+        assertFalse(preview.any { it.hasMore })
+
+        dao.upsertBatch(tracks.subList(3, 5))
+        preview = dao.observeRecentlyAddedPreview().first()
+        assertEquals(5, preview.size)
+        assertFalse(preview.any { it.hasMore })
+
+        dao.upsertBatch(tracks.drop(5))
+        val ordered = tracks.sortedWith(compareByDescending<TrackEntity> { it.dateAddedSeconds }
+            .thenBy { it.contentUri }).map { it.contentUri }
+        preview = dao.observeRecentlyAddedPreview().first()
+        assertEquals(ordered.take(5), preview.map { it.track.contentUri })
+        assertTrue(preview.all { it.hasMore })
+        assertEquals(ordered.take(50), dao.observeRecentlyAddedTracklist().first().map { it.contentUri })
+        assertEquals(tracks.size + unknown.size, dao.count())
+    }
     private fun track(mediaId: Long, volume: String = "external_primary", title: String? = null) =
         TrackEntity(
             volume = volume,

@@ -169,7 +169,9 @@ class TrackRailIntegrationTest {
                             createdRows++
                         }
                 }
-                ui.root.setPadding(px(if (landscape) 36 else 0), px(24), 0, px(24))
+                val statusPx = px(24)
+                ui.root.setPadding(px(if (landscape) 36 else 0), 0, 0, px(24))
+                ui.libraryStage.setTopEdge(statusPx, context.getColor(R.color.takto_portrait_surface))
                 ui.message.visibility = View.GONE
                 ui.footer.attachCaption(ui.info)
                 ui.footer.showTrack(true)
@@ -208,6 +210,8 @@ class TrackRailIntegrationTest {
                 val rail = bounds(ui.trackList)
                 val back = bounds(ui.trackBack)
                 assertEquals(ui.footer.paddingLeft, back.left)
+                assertEquals(0, rail.top)
+                assertTrue(back.top >= statusPx)
                 assertEquals(bounds(ui.detail), bounds(ui.trackArtwork))
                 if (landscape) {
                     assertTrue(anchor.right <= rail.left)
@@ -220,7 +224,7 @@ class TrackRailIntegrationTest {
                     assertTrue(anchor.bottom <= caption.top)
                     assertTrue(caption.bottom <= actions.top)
                     assertEquals(px(24), header.bottom - actions.bottom)
-                    assertEquals(rail.top, header.top)
+                    assertEquals(rail.top + ui.trackList.paddingTop, header.top)
                     assertEquals(0, ui.trackList.firstVisiblePosition)
                     val first = checkNotNull(trackRow(ui.trackList, 0))
                     assertEquals(header.bottom, bounds(first).top)

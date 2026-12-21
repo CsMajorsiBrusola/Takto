@@ -37,11 +37,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -112,8 +113,15 @@ internal class CollectionPresenter(
 
     private fun syncFlowActive() {
         val enabled = active && ui.browse.isVisible && (!playlistModal || detail != null)
-        appearance.show(active, ui.browse.isVisible, destination == Destination.SETTINGS,
+        val deck = destination == Destination.LIBRARY && viewMode == LibraryViewMode.FLOW
+        appearance.show(active, deck && ui.browse.isVisible, destination == Destination.SETTINGS,
             if (detail != null) ui.trackAnchor else null)
+        val backdrop = when {
+            homeSlot.isVisible -> homeBackdrop
+            deck -> appearance.deckBackdrop
+            else -> appBackdrop
+        }
+        if (ui.root.background !== backdrop) ui.root.background = backdrop
         ui.flow.setActive(enabled && browseList == null)
         ui.title.suspendScroll(!enabled || ui.flow.isScrolling)
         ui.artist.suspendScroll(!enabled || ui.flow.isScrolling)
@@ -150,15 +158,14 @@ internal class CollectionPresenter(
     }
     private val preferredName = PreferredName(context)
     private val homeBackdrop = LibraryBackdrop(context)
-    private val collectionBackdrop = ui.root.background
+    private val appBackdrop = ui.root.background
+    private val appSurfaceColor = context.getColor(R.color.takto_portrait_surface)
+    private var statusInset = 0
     private val home = HomePage(context, artwork, scope, playback, showPlayer,
         { navigate(Destination.LIBRARY) }, ::openHomeCollection,
         playAdded = { tracks, index -> playTracks(tracks, index, false, RECENTLY_ADDED_KEY) },
         onAddedActions = songActions::show,
-        openAdded = { tracks ->
-            openRecentlyAdded(tracks)
-            refreshRecentlyAdded(model.state.value)
-        },
+        openAdded = { observeRecentlyAdded(open = true) },
         saved = saved,
     ).apply {
         onPlaybackPalette = { id, bitmap ->
@@ -173,7 +180,18 @@ internal class CollectionPresenter(
     }
     private var homeJob: Job? = null
     private var addedDetailJob: Job? = null
-    private var addedDetailIndex: AlbumIndex? = null
+    private var homeCollections = HomeCollections()
+    private var homeHistoryReady = false
+    private var homeHistoryUnavailable = false
+    private val homeHistory by lazy {
+        (context.applicationContext as TaktoApplication).listeningHistory.observeRecent()
+            .map { Result.success(it) }
+            .catch { error ->
+                Log.w("HomeCollections", "Could not read listening history", error)
+                emit(Result.failure(error))
+            }
+            .shareIn(scope, SharingStarted.Lazily, replay = 1)
+    }
     private var homePaletteJob: Job? = null
     private var homePaletteId: String? = null
     private var homePalette: ArtworkPalette? = null
@@ -185,11 +203,14 @@ internal class CollectionPresenter(
         val track = id?.toUri()?.let { uri ->
             state?.fullAlbumIndex?.albumFor(uri)?.tracks?.firstOrNull { it.uri == uri }
         }
-        home.renderPlayback(player, track)
+        val waitingForLibrary = state?.let { it.hasPermission && it.isLoading && it.tracks.isEmpty() } == true
+        home.renderPlayback(player, track, loading = id == null && !player.hasPlaybackError &&
+            !player.connectionFailed && (!player.isConnected || waitingForLibrary))
         updateHomeBackdrop(player)
     }
 
     private fun openHomeCollection(album: Album) {
+        stopRecentlyAdded()
         homeAlbumTrack = album.tracks.firstOrNull()?.uri?.toString()
         openAlbum(album, animate = false)
     }
@@ -202,28 +223,47 @@ internal class CollectionPresenter(
             null, false, tracks), animate = false)
     }
 
-    private fun refreshRecentlyAdded(state: LibraryState) {
-        if (!state.hasPermission) {
-            if (detail != null) closeAlbum(false)
-            return
-        }
-        val index = state.fullAlbumIndex ?: return
-        if (index === addedDetailIndex) return
-        addedDetailIndex = index
-        addedDetailJob?.cancel()
+    private fun observeRecentlyAdded(open: Boolean = false) {
+        if (!active || !model.state.value.hasPermission || addedDetailJob?.isActive == true) return
+        if (!open && detailKey != RECENTLY_ADDED_KEY) return
         addedDetailJob = scope.launch {
-            val tracks = withContext(Dispatchers.Default) { model.homeCollectionSelector.recentlyAdded(index) }
-            if (destination != Destination.HOME || detailKey != RECENTLY_ADDED_KEY ||
-                model.state.value.fullAlbumIndex !== index) return@launch
-            if (tracks.isEmpty()) closeAlbum(false) else openRecentlyAdded(tracks)
+            model.observeRecentlyAddedTracklist()
+                .catch { error ->
+                    Log.w("HomeCollections", "Could not read recently added tracks", error)
+                    emit(emptyList())
+                }
+                .collect { tracks ->
+                    if (destination != Destination.HOME) return@collect
+                    if (tracks.isEmpty()) closeAlbum(false) else openRecentlyAdded(tracks)
+                }
         }
+    }
+
+    private fun stopRecentlyAdded() {
+        addedDetailJob?.cancel()
+        addedDetailJob = null
+    }
+
+    private fun renderHomeSections(state: LibraryState) {
+        val preview = model.recentlyAddedPreview.value.takeIf { state.hasPermission }
+        val firstScan = state.isLoading && state.tracks.isEmpty() && !state.hasError
+        val ready = state.hasPermission && state.fullAlbumIndex != null
+        home.renderCollections(
+            homeCollections.recent.takeIf { ready }.orEmpty(),
+            homeCollections.rediscover.takeIf { ready },
+            preview?.tracks.orEmpty(),
+            historyLoading = !homeHistoryReady && state.hasPermission && !state.hasError,
+            addedLoading = state.hasPermission && !state.hasError && preview?.unavailable != true &&
+                (preview == null || (preview.tracks.isEmpty() && firstScan)),
+            hasMoreAdded = preview?.hasMore == true,
+            addedUnavailable = !state.hasPermission || preview?.unavailable == true ||
+                (state.hasError && preview?.tracks.isNullOrEmpty()),
+            historyUnavailable = homeHistoryUnavailable || !state.hasPermission || (state.hasError && !ready),
+        )
     }
 
     private fun syncHome() {
         val visible = destination == Destination.HOME && detailKey == null
-        // The root paints through the system insets while its padding keeps controls inside them.
-        val backdrop = if (visible) homeBackdrop else collectionBackdrop
-        if (ui.root.background !== backdrop) ui.root.background = backdrop
         homeSlot.isVisible = visible
         home.show(visible && active)
         if (!visible || !active) {
@@ -236,7 +276,7 @@ internal class CollectionPresenter(
         }
         renderHomePlayback(playback.state.value)
         if (homeJob != null) return
-        val app = context.applicationContext as TaktoApplication
+        renderHomeSections(model.state.value)
         homeJob = scope.launch {
             val clock = MutableStateFlow(System.currentTimeMillis())
             launch {
@@ -252,22 +292,14 @@ internal class CollectionPresenter(
                 }.distinctUntilChanged(), ::Pair).collect { (name, hour) -> home.setGreeting(name, hour) }
             }
             launch {
-                playback.state.map { it.isPlaying }.distinctUntilChanged().collectLatest { playing ->
-                    if (!playing) return@collectLatest
-                    while (isActive) {
-                        home.renderProgress()
-                        delay(250)
-                    }
+                model.recentlyAddedPreview.collect {
+                    renderHomeSections(model.state.value)
                 }
             }
             val library = model.state.distinctUntilChanged { previous, next ->
                 previous.fullAlbumIndex === next.fullAlbumIndex &&
                     previous.tracks === next.tracks && previous.hasPermission == next.hasPermission &&
                     previous.playlists == next.playlists && previous.likedSongUris == next.likedSongUris
-            }
-            val history = app.listeningHistory.observeRecent().catch { error ->
-                Log.w("HomeCollections", "Could not read listening history", error)
-                emit(emptyList())
             }
             val day = clock.map { now ->
                 Math.floorDiv(now + TimeZone.getDefault().getOffset(now), 86_400_000L)
@@ -278,13 +310,17 @@ internal class CollectionPresenter(
                         model.playlists, model.likedPlaylistTitle)
                 }
             }
-            combine(collectionLibrary, history, playback.state.map { it.mediaId }.distinctUntilChanged(), day) {
+            combine(collectionLibrary, homeHistory, playback.state.map { it.mediaId }.distinctUntilChanged(), day) {
                     (state, playlists), recent, current, epochDay ->
-                withContext(Dispatchers.Default) {
-                    model.homeCollectionSelector.select(state, playlists, recent, current, epochDay)
+                val collections = withContext(Dispatchers.Default) {
+                    model.homeCollectionSelector.select(state, playlists, recent.getOrNull().orEmpty(), current, epochDay)
                 }
-            }.distinctUntilChanged().collect { sections ->
-                home.renderCollections(sections.recent, sections.rediscover, sections.added)
+                Triple(collections, state.fullAlbumIndex != null, recent.isFailure)
+            }.distinctUntilChanged().collect { (sections, ready, unavailable) ->
+                homeCollections = sections
+                homeHistoryReady = ready || unavailable
+                homeHistoryUnavailable = unavailable
+                renderHomeSections(model.state.value)
             }
         }
     }
@@ -300,6 +336,7 @@ internal class CollectionPresenter(
             homePaletteJob = null
         }
         homeBackdrop.show(style, homePalette)
+        home.setTopOverlay(statusInset, homeBackdrop.topTint)
         val cover = homeCover?.takeIf { it.key == id } ?: return
         if (style.style == LibraryBackgroundStyle.CARBON || homePaletteJob != null || id == homePaletteId) return
         val key = "home:$id"
@@ -308,6 +345,7 @@ internal class CollectionPresenter(
             try {
                 homePalette = model.artworkPalettes.palette(cover.bitmap, key)
                 homeBackdrop.show(style, homePalette)
+                home.setTopOverlay(statusInset, homeBackdrop.topTint)
             } finally {
                 homePaletteJob = null
             }
@@ -497,6 +535,7 @@ internal class CollectionPresenter(
 
     private fun navigate(next: Destination) {
         if (destination == next) return
+        if (destination == Destination.HOME) stopRecentlyAdded()
         viewMenu.close()
         songActions.dismiss()
         val leavingSearch = destination == Destination.SEARCH
@@ -518,6 +557,15 @@ internal class CollectionPresenter(
     }
 
     private var imeOverlap = 0
+
+    fun onStatusInset(top: Int) {
+        if (statusInset == top) return
+        statusInset = top
+        home.setTopOverlay(top, homeBackdrop.topTint)
+        settings.setTopOverlay(top, appSurfaceColor)
+        global.setTopEdge(top, appSurfaceColor)
+        ui.libraryStage.setTopEdge(top, appSurfaceColor)
+    }
 
     fun onImeInsets(overlap: Int) {
         imeOverlap = overlap
@@ -555,6 +603,9 @@ internal class CollectionPresenter(
         syncHome()
         ui.libraryStage.isVisible = library || ((page || destination == Destination.HOME) && detail != null)
         ui.browse.isVisible = ui.libraryStage.isVisible
+        if (ui.libraryStage.isVisible) detail?.let { album ->
+            ui.trackArtwork.bind(album, artwork, scope, model.artworkPalettes, model.appearancePreferences.load())
+        }
         trackMotion.show(ui.libraryStage.isVisible && detail != null, animateTracks && active && library)
         syncBrowseCaption()
         syncFlowActive()
@@ -648,9 +699,7 @@ internal class CollectionPresenter(
 
     private fun closeAlbum(animate: Boolean = true) {
         songActions.dismiss()
-        addedDetailJob?.cancel()
-        addedDetailJob = null
-        addedDetailIndex = null
+        stopRecentlyAdded()
         restoredTrack = null
         homeAlbumTrack = null
         detailKey = null
@@ -694,17 +743,23 @@ internal class CollectionPresenter(
     fun render(state: LibraryState, player: PlaybackState) {
         val previous = lastPlayer
         val homeIndexChanged = state.fullAlbumIndex !== lastLibrary?.fullAlbumIndex
+        val homeReadinessChanged = homeIndexChanged || state.hasPermission != lastLibrary?.hasPermission ||
+            state.isLoading != lastLibrary?.isLoading || state.hasError != lastLibrary?.hasError
         if (state !== lastLibrary || player.connectionFailed != previous?.connectionFailed) {
             renderLibrary(state, player.connectionFailed)
             if (state.hasPermission != lastLibrary?.hasPermission) settings.refreshPermission()
             lastLibrary = state
         }
         if (player != previous) {
+            home.updateSeekPlayback(player)
             renderMini(player, previous)
             settings.renderPlayback(player)
             lastPlayer = player
         }
-        if (homeSlot.isVisible && active && (player != previous || homeIndexChanged)) renderHomePlayback(player)
+        if (homeSlot.isVisible && active) {
+            if (player != previous || homeReadinessChanged) renderHomePlayback(player)
+            if (homeReadinessChanged) renderHomeSections(state)
+        }
     }
 
     private fun syncCategorySelection() {
@@ -759,7 +814,7 @@ internal class CollectionPresenter(
         if (destination == Destination.HOME) {
             val key = detailKey ?: return
             if (key == RECENTLY_ADDED_KEY) {
-                refreshRecentlyAdded(state)
+                if (!state.hasPermission) closeAlbum(false) else observeRecentlyAdded()
                 return
             }
             val catalog = model.catalog.value ?: return
@@ -938,6 +993,7 @@ internal class CollectionPresenter(
 
     fun setActive(value: Boolean) {
         active = value
+        if (value) observeRecentlyAdded() else stopRecentlyAdded()
         syncHome()
         ui.miniCover.setActive(value)
         global.setArtworkActive(value)
@@ -977,7 +1033,6 @@ internal class CollectionPresenter(
     }
 
     fun dispose() {
-        addedDetailJob?.cancel()
         setActive(false)
         removeBrowseList()
         appearance.dispose()

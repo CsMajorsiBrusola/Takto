@@ -18,6 +18,7 @@ import com.takto.app.R
 import com.takto.app.databinding.SearchInputBinding
 import com.takto.app.playback.LocalArtwork
 import com.takto.app.ui.BottomScrollFade
+import com.takto.app.ui.TopScrollScrim
 import kotlinx.coroutines.CoroutineScope
 import kotlin.math.roundToInt
 
@@ -31,7 +32,7 @@ internal class GlobalSearchPage(
     private val open: (Album) -> Unit,
     private val play: (List<Track>, Int) -> Unit,
     private val options: (View, Track) -> Unit,
-) : LinearLayout(context) {
+) : FrameLayout(context) {
     private val wide = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     private val champagne = context.getColor(R.color.player_champagne)
     private val ivory = context.getColor(R.color.takto_portrait_primary)
@@ -51,6 +52,9 @@ internal class GlobalSearchPage(
     private var displayed: SearchGroups? = null
     private var active = false
     private var artworkActive = false
+    private val scrim = TopScrollScrim(context)
+    private val header: FrameLayout
+    private var topInset = 0
     private val skeleton = PendingResults()
     internal val showingPendingRows get() = skeleton.isVisible
     private val showPending = Runnable {
@@ -63,9 +67,7 @@ internal class GlobalSearchPage(
 
     init {
         id = R.id.global_search
-        orientation = VERTICAL
         isFocusableInTouchMode = true
-        setBackgroundColor(context.getColor(R.color.takto_portrait_surface))
         val title = label(23f, ivory).apply {
             setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.library_heading_size))
             setText(R.string.nav_search)
@@ -75,7 +77,7 @@ internal class GlobalSearchPage(
         input.root.id = NO_ID
         input.query.id = R.id.global_query
         input.clear.id = R.id.global_clear
-        val header = object : FrameLayout(context) {
+        header = object : FrameLayout(context) {
             override fun onMeasure(w: Int, h: Int) {
                 val available = (MeasureSpec.getSize(w) - paddingLeft - paddingRight).coerceAtLeast(0)
                 val edge = if (wide) (title.paint.measureText(title.text.toString()).roundToInt() + dp(8))
@@ -88,16 +90,17 @@ internal class GlobalSearchPage(
         header.setPadding(dp(12), 0, dp(12), 0)
         header.addView(title, FrameLayout.LayoutParams(-2, dp(48), Gravity.START or Gravity.TOP))
         header.addView(input.root, FrameLayout.LayoutParams(-1, dp(48), Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM))
-        addView(header, LayoutParams(-1, headerHeight))
         val columns = LinearLayout(context)
-        columns.addView(left, LayoutParams(0, -1, 1f))
-        columns.addView(divider, LayoutParams(dp(1), -1).apply { setMargins(0, dp(12), 0, dp(12)) })
-        columns.addView(right, LayoutParams(0, -1, 1f))
+        columns.addView(left, LinearLayout.LayoutParams(0, -1, 1f))
+        columns.addView(divider, LinearLayout.LayoutParams(dp(1), -1).apply { setMargins(0, headerHeight + dp(12), 0, dp(12)) })
+        columns.addView(right, LinearLayout.LayoutParams(0, -1, 1f))
         addView(FrameLayout(context).apply {
             addView(columns)
             addView(skeleton, FrameLayout.LayoutParams(-1, -1))
             addView(empty, FrameLayout.LayoutParams(-1, -1))
-        }, LayoutParams(-1, 0, 1f))
+        }, LayoutParams(-1, -1))
+        addView(scrim, LayoutParams(-1, headerHeight + dp(20)))
+        addView(header, LayoutParams(-1, headerHeight))
         input.query.setText(saved?.getString("global.query").orEmpty())
         input.query.setSelection(input.query.length())
         input.clear.isVisible = query.isNotEmpty()
@@ -112,7 +115,24 @@ internal class GlobalSearchPage(
             if (active) search(request())
             updatePending()
         }
+        setTopEdge(0, context.getColor(R.color.takto_portrait_surface))
         display(null)
+    }
+
+    fun setTopEdge(top: Int, color: Int) {
+        scrim.setColor(color)
+        if (topInset == top && left.paddingTop != 0) return
+        topInset = top
+        val clearance = top + headerHeight
+        (header.layoutParams as LayoutParams).topMargin = top
+        header.requestLayout()
+        scrim.layoutParams.height = clearance + dp(20)
+        scrim.requestLayout()
+        for (list in listOf(left, right)) list.setPadding(0, clearance, 0, list.paddingBottom)
+        (divider.layoutParams as LinearLayout.LayoutParams).topMargin = clearance + dp(12)
+        divider.requestLayout()
+        skeleton.setPadding(0, clearance, 0, 0)
+        empty.setPadding(0, clearance, 0, empty.paddingBottom)
     }
 
     fun request() = query.takeIf { it.isNotBlank() }?.let { LibrarySearchOptions(it, categorized = true) }
@@ -149,7 +169,7 @@ internal class GlobalSearchPage(
         if (!isVisible) return
         for (list in listOf(left, right)) {
             if (!list.isVisible || list.childCount == 0) continue
-            positions[list.id] = intArrayOf(list.firstVisiblePosition, list.getChildAt(0).top)
+            positions[list.id] = intArrayOf(list.firstVisiblePosition, list.getChildAt(0).top - list.paddingTop)
         }
     }
 
@@ -168,9 +188,9 @@ internal class GlobalSearchPage(
         val resultPadding = overlap + dp(12)
         for (list in listOf(left, right)) {
             list.edgeFade.setClearance(footerPx)
-            if (list.paddingBottom != resultPadding) list.setPadding(0, 0, 0, resultPadding)
+            if (list.paddingBottom != resultPadding) list.setPadding(0, list.paddingTop, 0, resultPadding)
         }
-        if (empty.paddingBottom != overlap) empty.setPadding(0, 0, 0, overlap)
+        if (empty.paddingBottom != overlap) empty.setPadding(0, empty.paddingTop, 0, overlap)
     }
 
     private fun restorePosition(list: ListView) {
@@ -376,7 +396,7 @@ internal class GlobalSearchPage(
             for (i in 0 until count) {
                 val x = i * column + dp(12)
                 val text = x + dp(56)
-                var y = dp(48).toFloat()
+                var y = paddingTop + dp(48).toFloat()
                 while (y < height) {
                     canvas.drawRoundRect(x, y, x + dp(46), y + dp(46), radius, radius, paint)
                     canvas.drawRoundRect(text, y + dp(8), text + (column - dp(80)) * .7f,

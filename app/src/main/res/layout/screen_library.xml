@@ -16,7 +16,7 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent">
 
-        <LinearLayout
+        <com.takto.app.library.BrowseEdgeColumn
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:orientation="vertical">
@@ -182,7 +182,7 @@
             </LinearLayout>
         </com.takto.app.library.LibraryCoverGroup>
 
-        </LinearLayout>
+        </com.takto.app.library.BrowseEdgeColumn>
 
     </FrameLayout>
 
@@ -200,7 +200,7 @@
             android:layout_height="match_parent"
             android:importantForAccessibility="no" />
 
-        <LinearLayout
+        <com.takto.app.library.TrackEdgeColumn
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:clipChildren="false"
@@ -331,7 +331,7 @@
                     android:contentDescription="@string/library_track_actions"
                     android:visibility="gone" />
             </com.takto.app.library.TrackSelectionLayout>
-        </LinearLayout>
+        </com.takto.app.library.TrackEdgeColumn>
     </FrameLayout>
 
     <com.takto.app.library.TrackCassette

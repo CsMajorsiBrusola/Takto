@@ -94,6 +94,11 @@ internal class LibraryBrowseList(
         })
     }
 
+    fun setHeaderClearance(height: Int) {
+        val top = gap + height
+        if (paddingTop != top) setPadding(paddingLeft, top, paddingRight, paddingBottom)
+    }
+
     fun setFooterClearance(height: Int) {
         edgeFade.setClearance(height)
         val bottom = gap + height
@@ -115,7 +120,7 @@ internal class LibraryBrowseList(
         if (changed) cells.notifyDataSetChanged()
         if (items.isNotEmpty()) {
             // Position the row even in touch mode, where selection alone may only restore focus.
-            if (landscapeList || tabletList) setSelectionFromTop(anchor, paddingTop) else setSelection(anchor)
+            if (landscapeList || tabletList) setSelectionFromTop(anchor, 0) else setSelection(anchor)
         }
     }
 

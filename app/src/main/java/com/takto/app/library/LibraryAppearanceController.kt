@@ -20,7 +20,7 @@ internal class LibraryAppearanceController(
     private val model: LibraryViewModel,
     private val scope: CoroutineScope,
 ) {
-    private val libraryBackdrop = LibraryBackdrop(ui.root.context)
+    val deckBackdrop = LibraryBackdrop(ui.root.context)
     private val previewBackdrop = LibraryBackdrop(ui.root.context)
     private val panel = LibraryAppearancePanel(ui.appearanceSettings, ::changeAppearance)
     private val sampleArtwork by lazy {
@@ -46,12 +46,11 @@ internal class LibraryAppearanceController(
         if (browsing && anchor.isShown && anchor.width > 0 && anchor.height > 0) {
             flowBounds.set(0, 0, anchor.width, anchor.height)
             ui.root.offsetDescendantRectToMyCoords(anchor, flowBounds)
-            libraryBackdrop.anchor(flowBounds.exactCenterX(), flowBounds.exactCenterY())
+            deckBackdrop.anchor(flowBounds.exactCenterX(), flowBounds.exactCenterY())
         }
     }
 
     init {
-        ui.root.background = libraryBackdrop
         panel.previewSurface.background = previewBackdrop
         ui.root.viewTreeObserver.addOnGlobalLayoutListener(layout)
     }
@@ -106,7 +105,6 @@ internal class LibraryAppearanceController(
     private fun render() {
         val artwork = model.focusedArtwork
         if (settings) panel.render(appearance, artwork?.bitmap ?: sampleArtwork)
-        if (!visible || !browsing) libraryBackdrop.show(LibraryAppearance(), null, animate = false)
         if (!visible || !settings) previewBackdrop.show(LibraryAppearance(), null, animate = false)
         if (!visible || (!browsing && !settings)) {
             cancelExtraction()
@@ -138,7 +136,7 @@ internal class LibraryAppearanceController(
             }
         }
         val colors = palette.takeIf { awaitingArtwork || artwork != null }
-        if (browsing) libraryBackdrop.show(appearance, colors)
+        if (browsing) deckBackdrop.show(appearance, colors)
         if (settings) previewBackdrop.show(appearance, if (artwork == null) samplePalette else colors)
     }
 
@@ -152,7 +150,7 @@ internal class LibraryAppearanceController(
         cancelExtraction()
         nearbyArtwork(emptyList())
         ui.root.viewTreeObserver.removeOnGlobalLayoutListener(layout)
-        libraryBackdrop.finishTransition()
+        deckBackdrop.finishTransition()
         previewBackdrop.finishTransition()
     }
 }

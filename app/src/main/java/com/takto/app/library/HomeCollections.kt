@@ -5,29 +5,18 @@ import androidx.core.content.edit
 import androidx.core.net.toUri
 import com.takto.app.library.db.ListeningHistoryEntry
 
+internal data class RecentlyAddedPreview(
+    val tracks: List<Track> = emptyList(),
+    val hasMore: Boolean = false,
+    val unavailable: Boolean = false,
+)
+
 internal data class HomeCollections(
     val recent: List<Album> = emptyList(),
     val rediscover: Album? = null,
-    val added: List<Track> = emptyList(),
 )
 
 internal class HomeCollectionSelector(private val preferences: SharedPreferences) {
-    private var lastIndex: AlbumIndex? = null
-    private var addedTracks = emptyList<Track>()
-
-    @Synchronized
-    fun recentlyAdded(index: AlbumIndex): List<Track> {
-        if (index !== lastIndex) {
-            addedTracks = index.all.asSequence()
-                .flatMap { it.tracks }
-                .filter { (it.dateAddedSeconds ?: 0L) > 0L }
-                .sortedWith(compareByDescending<Track> { it.dateAddedSeconds }.thenBy { it.uri.toString() })
-                .toList()
-            lastIndex = index
-        }
-        return addedTracks
-    }
-
     @Synchronized
     fun select(
         state: LibraryState,
@@ -56,7 +45,7 @@ internal class HomeCollectionSelector(private val preferences: SharedPreferences
         }
 
         val rediscover = rediscover(index, lastPlayed, recent.keys, currentTrackUri, day)
-        return HomeCollections(recent.values.toList(), rediscover, recentlyAdded(index))
+        return HomeCollections(recent.values.toList(), rediscover)
     }
 
     private fun rediscover(
@@ -66,14 +55,19 @@ internal class HomeCollectionSelector(private val preferences: SharedPreferences
         currentTrackUri: String?,
         day: Long,
     ): Album? {
-        if (preferences.getLong(REDISCOVER_DAY, Long.MIN_VALUE) == day) {
-            val previous = preferences.getString(REDISCOVER_TRACK, null)?.toUri()
-            previous?.let(index::albumFor)?.let { return it }
-        }
         val cutoff = (day - REDISCOVER_DAYS) * SECONDS_PER_DAY * 1000L
         val currentKey = currentTrackUri?.toUri()?.let(index::albumFor)?.key
-        val eligible = index.all.asSequence()
-            .filter { it.key != currentKey && (lastPlayed[it.key] ?: Long.MIN_VALUE) < cutoff }
+        fun isEligible(album: Album): Boolean {
+            val playedAt = lastPlayed[album.key] ?: return false
+            return album.key != currentKey && playedAt < cutoff
+        }
+        if (preferences.getLong(REDISCOVER_DAY, Long.MIN_VALUE) == day) {
+            val previous = preferences.getString(REDISCOVER_TRACK, null)?.toUri()?.let(index::albumFor)
+            if (previous != null && isEligible(previous)) return previous
+        }
+        val eligible = lastPlayed.keys.asSequence()
+            .mapNotNull(index.byKey::get)
+            .filter(::isEligible)
             .sortedBy { it.key }
             .toList()
         val options = eligible.filterNot { it.key in recentKeys }.ifEmpty { eligible }

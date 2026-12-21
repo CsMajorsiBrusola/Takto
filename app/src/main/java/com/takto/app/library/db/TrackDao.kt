@@ -1,11 +1,14 @@
 package com.takto.app.library.db
 
 import androidx.room.Dao
+import androidx.room.Embedded
 import androidx.room.Insert
 import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
+
+internal data class RecentlyAddedRow(@Embedded val track: TrackEntity, val hasMore: Boolean)
 
 @Dao
 internal abstract class TrackDao {
@@ -26,6 +29,21 @@ internal abstract class TrackDao {
 
     @Query("SELECT * FROM tracks ORDER BY indexed_title COLLATE NOCASE, mediaStoreId, volume")
     abstract fun observeAll(): Flow<List<TrackEntity>>
+
+    @Query("""
+        SELECT tracks.*, EXISTS(
+            SELECT 1 FROM tracks WHERE dateAddedSeconds > 0 LIMIT 1 OFFSET 5
+        ) AS hasMore
+        FROM tracks WHERE dateAddedSeconds > 0
+        ORDER BY dateAddedSeconds DESC, contentUri, id LIMIT 5
+    """)
+    abstract fun observeRecentlyAddedPreview(): Flow<List<RecentlyAddedRow>>
+
+    @Query("""
+        SELECT * FROM tracks WHERE dateAddedSeconds > 0
+        ORDER BY dateAddedSeconds DESC, contentUri, id LIMIT 50
+    """)
+    abstract fun observeRecentlyAddedTracklist(): Flow<List<TrackEntity>>
 
     @Query("SELECT * FROM tracks WHERE id = :id")
     abstract suspend fun getTrack(id: Long): TrackEntity?

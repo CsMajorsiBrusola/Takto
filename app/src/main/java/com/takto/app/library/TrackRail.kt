@@ -28,6 +28,7 @@ internal class TrackRail(context: Context, attrs: AttributeSet) : ListView(conte
     var onHeroScroll: (Int) -> Unit = {}
     var footerClearance = 0
         private set
+    var headerClearance = 0
     private var heroSizeChanged = false
     private var scrollState = OnScrollListener.SCROLL_STATE_IDLE
     private var keyboardPress = false
@@ -65,7 +66,7 @@ internal class TrackRail(context: Context, attrs: AttributeSet) : ListView(conte
     private val rowCount get() = (count - headerViewsCount).coerceAtLeast(0)
     val atHeaderStart: Boolean
         get() = if (!hasHero) currentOffset() <= 0
-        else firstVisiblePosition == 0 && (getChildAt(0)?.top ?: 0) >= 0
+        else firstVisiblePosition == 0 && (getChildAt(0)?.top ?: headerClearance) >= headerClearance
 
     fun trackPosition(adapterPosition: Int) = adapterPosition - headerViewsCount
 
@@ -96,7 +97,7 @@ internal class TrackRail(context: Context, attrs: AttributeSet) : ListView(conte
         val childTop = getChildAt(0)?.top ?: 0
         val offset = when {
             !hasHero -> 0
-            firstVisiblePosition == 0 -> (-childTop).coerceAtLeast(0)
+            firstVisiblePosition == 0 -> (headerClearance - childTop).coerceAtLeast(0)
             else -> artworkHeader.layoutParams.height
         }
         onHeroScroll(offset)
@@ -140,7 +141,7 @@ internal class TrackRail(context: Context, attrs: AttributeSet) : ListView(conte
 
     private fun centerFor(height: Int): Float = focusAxis?.coerceIn(0f, height.toFloat()) ?: height / 2f
 
-    private fun focusViewport(height: Int) = (height - paddingBottom).coerceAtLeast(0)
+    private fun focusViewport(height: Int) = (height - headerClearance - paddingBottom).coerceAtLeast(0)
 
     private fun scrollLimit(viewport: Int) = (rowCount * rowHeight - viewport).coerceAtLeast(0)
 
@@ -148,7 +149,7 @@ internal class TrackRail(context: Context, attrs: AttributeSet) : ListView(conte
         (position * rowHeight + (rowHeight - viewport) / 2).coerceIn(0, scrollLimit(viewport))
 
     private fun currentOffset() =
-        trackPosition(firstVisiblePosition).coerceAtLeast(0) * rowHeight - (getChildAt(0)?.top ?: 0)
+        trackPosition(firstVisiblePosition).coerceAtLeast(0) * rowHeight - ((getChildAt(0)?.top ?: headerClearance) - headerClearance)
 
     private fun portraitCenter(): Float {
         val viewport = focusViewport(height)
@@ -169,7 +170,7 @@ internal class TrackRail(context: Context, attrs: AttributeSet) : ListView(conte
         val available = MeasureSpec.getSize(heightMeasureSpec)
         val center = centerFor(available)
         val portrait = focusAxis == null
-        val top = if (portrait) 0 else (center - rowHeight / 2f).roundToInt().coerceAtLeast(0)
+        val top = if (portrait) headerClearance else (center - rowHeight / 2f).roundToInt().coerceAtLeast(0)
         val clearance = footerClearance + (12 * resources.displayMetrics.density).roundToInt()
         val bottom = if (portrait) clearance
             else maxOf(clearance, (available - center - rowHeight / 2f).roundToInt().coerceAtLeast(0))
@@ -195,10 +196,11 @@ internal class TrackRail(context: Context, attrs: AttributeSet) : ListView(conte
     private fun updateRows() {
         if (childCount == 0 || height == 0) return
         val center = if (focusAxis == null && !hasHero) portraitCenter() else centerFor(height)
+        val focusCenter = if (!hasHero && focusAxis == null) center + headerClearance else center
         val closest = portraitTarget?.coerceIn(0, (rowCount - 1).coerceAtLeast(0))?.let { adapterPosition(it) - firstVisiblePosition }
             ?: (0 until childCount).filter { getChildAt(it).tag is AlbumTrackBinding }.minByOrNull { index ->
                 val child = getChildAt(index)
-                abs((child.top + child.bottom) / 2f - center)
+                abs((child.top + child.bottom) / 2f - focusCenter)
             } ?: return
         focusedPosition = trackPosition(firstVisiblePosition + closest).coerceAtLeast(0)
         for (index in 0 until childCount) {

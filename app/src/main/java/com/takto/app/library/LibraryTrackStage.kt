@@ -27,6 +27,7 @@ internal class LibraryTrackStage(context: Context, attrs: AttributeSet) : FrameL
     private val browse by lazy { findViewById<View>(R.id.browse) }
     private val detail by lazy { findViewById<FrameLayout>(R.id.detail) }
     private val artwork by lazy { findViewById<ImmersiveTrackArtwork>(R.id.track_artwork) }
+    private val trackColumn by lazy { detail.getChildAt(1) as TrackEdgeColumn }
     private val cassette by lazy { findViewById<View>(R.id.track_cassette) }
     private val caption by lazy { findViewById<View>(R.id.track_caption) }
     private val below by lazy { findViewById<LinearLayout>(R.id.track_below_cassette) }
@@ -35,6 +36,11 @@ internal class LibraryTrackStage(context: Context, attrs: AttributeSet) : FrameL
     private val railBounds = Rect()
     private var footerOverlap = 0
     private var extendBrowse = false
+
+    fun setTopEdge(top: Int, color: Int) {
+        ((browse as FrameLayout).getChildAt(0) as BrowseEdgeColumn).setTopEdge(top, color)
+        trackColumn.setTopEdge(top, artwork.surfaceColor)
+    }
 
     fun setFooterOverlap(pixels: Int, extendBrowse: Boolean) {
         if (footerOverlap == pixels && this.extendBrowse == extendBrowse) return
@@ -45,6 +51,7 @@ internal class LibraryTrackStage(context: Context, attrs: AttributeSet) : FrameL
 
     override fun onFinishInflate() {
         super.onFinishInflate()
+        artwork.onSurfaceColorChanged = trackColumn::setScrimColor
         rail.onHeroScroll = {
             artwork.scrollOffsetPx = it.coerceAtMost(artwork.heroBottom + artwork.insetTopPx)
         }
@@ -74,7 +81,7 @@ internal class LibraryTrackStage(context: Context, attrs: AttributeSet) : FrameL
             detail.layout(0, 0, width, height)
             railBounds.set(0, 0, rail.width, rail.height)
             detail.offsetDescendantRectToMyCoords(rail, railBounds)
-            artwork.heroBottom = railBounds.top + selection.artworkSpace
+            artwork.heroBottom = railBounds.top + selection.headerClearance + selection.artworkSpace
             artwork.heroRight = if (selection.wide) railBounds.left else width
             rail.publishHeroOffset()
         }
@@ -113,6 +120,7 @@ internal class TrackSelectionLayout(context: Context, attrs: AttributeSet) : Fra
     }
 
     var wide = false
+    var headerClearance = 0
     private val anchor by lazy { findViewById<View>(R.id.track_anchor) }
     private val below by lazy { findViewById<LinearLayout>(R.id.track_below_cassette) }
     private val rail by lazy { findViewById<TrackRail>(R.id.track_list) }
@@ -137,7 +145,7 @@ internal class TrackSelectionLayout(context: Context, attrs: AttributeSet) : Fra
         val height = MeasureSpec.getSize(heightMeasureSpec)
         val contentWidth = (width - paddingLeft - paddingRight).coerceAtLeast(0)
         val contentHeight = (height - paddingTop - paddingBottom).coerceAtLeast(0)
-        val visibleHeight = (contentHeight - rail.footerClearance).coerceAtLeast(0)
+        val visibleHeight = (contentHeight - headerClearance - rail.footerClearance).coerceAtLeast(0)
         val expandedLandscape = wide && resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         val leftWidth = when {
             expandedLandscape -> contentWidth / 2
@@ -169,6 +177,7 @@ internal class TrackSelectionLayout(context: Context, attrs: AttributeSet) : Fra
         }
         anchor.measure(exact(leftWidth), exact(artworkSpace))
         rail.setFocusAxis(null)
+        rail.headerClearance = headerClearance
         rail.setHeroHeight(if (wide) 0 else artworkSpace + below.measuredHeight + dp(24))
         rail.measure(exact(railWidth), exact(contentHeight))
         if (empty.isVisible) empty.measure(atMost(railWidth), atMost(visibleHeight))
@@ -182,16 +191,16 @@ internal class TrackSelectionLayout(context: Context, attrs: AttributeSet) : Fra
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         val x = paddingLeft
         val y = paddingTop
-        place(anchor, x, y)
+        place(anchor, x, y + headerClearance)
         if (wide) place(below, x + (anchor.measuredWidth - below.measuredWidth) / 2, anchor.bottom)
         val railX = if (wide) anchor.right + gap else x
         val railY = y
         place(rail, railX, railY)
         if (empty.isVisible) place(empty, railX + (rail.width - empty.measuredWidth) / 2,
             if (wide) railY + (rail.height - rail.footerClearance - empty.measuredHeight).coerceAtLeast(0) / 2
-            else (railY + rail.artworkHeader.layoutParams.height + dp(8))
+            else (railY + headerClearance + rail.artworkHeader.layoutParams.height + dp(8))
                 .coerceAtMost((height - rail.footerClearance - empty.measuredHeight).coerceAtLeast(0)))
-        if (options.isVisible) place(options, anchor.right - options.measuredWidth, y)
+        if (options.isVisible) place(options, anchor.right - options.measuredWidth, y + headerClearance)
     }
 
     private fun arrangeControls(sideBySide: Boolean) {

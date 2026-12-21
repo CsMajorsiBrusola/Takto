@@ -33,6 +33,7 @@ import com.takto.app.R
 import com.takto.app.databinding.SearchInputBinding
 import com.takto.app.playback.PlaybackConnection
 import com.takto.app.playback.PlaybackState
+import com.takto.app.ui.TopScrollScrim
 import com.takto.app.ui.landscape.CassetteSettings
 import com.takto.app.ui.personalization.PreferredNameDialog
 import com.takto.app.ui.pillAnimationsEnabled
@@ -49,15 +50,15 @@ internal class SettingsPage(
 ) : FrameLayout(context) {
     private enum class Page(val title: Int, val icon: Int) {
         PLAYBACK(R.string.settings_playback, R.drawable.ic_player_next),
-        LOCAL(R.string.settings_local_music, R.drawable.ic_nav_library),
-        APPEARANCE(R.string.settings_appearance, R.drawable.ic_nav_settings),
+        LOCAL(R.string.settings_local_music, R.drawable.ic_settings_music),
+        APPEARANCE(R.string.settings_appearance, R.drawable.ic_settings_palette),
         CASSETTE(R.string.settings_cassette, R.drawable.ic_player_cassette),
-        PERFORMANCE(R.string.settings_performance, R.drawable.ic_library_refresh),
-        ABOUT(R.string.settings_about, R.drawable.song_action_info),
-        GUIDE(R.string.settings_getting_started, R.drawable.ic_nav_home),
-        PRIVACY(R.string.settings_privacy, R.drawable.song_action_info),
-        TERMS(R.string.settings_terms, R.drawable.song_action_info),
-        LICENSES(R.string.settings_licenses, R.drawable.song_action_info),
+        PERFORMANCE(R.string.settings_performance, R.drawable.ic_settings_speed),
+        ABOUT(R.string.settings_about, R.drawable.ic_settings_info),
+        GUIDE(R.string.settings_getting_started, R.drawable.ic_settings_book),
+        PRIVACY(R.string.settings_privacy, R.drawable.ic_settings_shield),
+        TERMS(R.string.settings_terms, R.drawable.ic_settings_document),
+        LICENSES(R.string.settings_licenses, R.drawable.ic_settings_code),
     }
 
     private data class Option(val page: Page, val title: Int, val anchor: Int)
@@ -94,12 +95,16 @@ internal class SettingsPage(
     private var rootPosition = saved?.getInt("settings.rootPosition") ?: 0
     private var clearance = 0
     private var keyboardOverlap = 0
+    private var topInset = 0
+    private var scrimColor = context.getColor(R.color.takto_portrait_surface)
+    private var header: LinearLayout? = null
+    private var scrim: TopScrollScrim? = null
     private var scroll: ScrollView? = null
     private var permissionStatus: TextView? = null
     private var shuffleStatus: TextView? = null
     private var repeatStatus: TextView? = null
     private var results: LinearLayout? = null
-    private var screen: LinearLayout? = null
+    private var screen: FrameLayout? = null
     private var widthForLayout = 0
     private val landscape get() = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
 
@@ -170,6 +175,16 @@ internal class SettingsPage(
         applyBottomPadding()
     }
 
+    fun setTopOverlay(inset: Int, color: Int) {
+        if (scrimColor != color) {
+            scrimColor = color
+            scrim?.setColor(color)
+        }
+        if (topInset == inset) return
+        topInset = inset
+        header?.setPadding(0, inset, 0, 0)
+    }
+
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val availableWidth = MeasureSpec.getSize(widthMeasureSpec)
         if (availableWidth != widthForLayout) {
@@ -178,6 +193,19 @@ internal class SettingsPage(
             // Build the responsive rows before their parent measures them.
             if (page == null && wasWide != useSettingsColumns) drawResults()
             applyContentWidth()
+        }
+        val heading = header
+        val frame = screen
+        if (heading != null && frame != null) {
+            val frameWidth = frame.layoutParams.width.takeIf { it >= 0 } ?: availableWidth
+            heading.measure(MeasureSpec.makeMeasureSpec(frameWidth, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
+            scroll?.let {
+                if (it.paddingTop != heading.measuredHeight) {
+                    it.setPadding(0, heading.measuredHeight, 0, it.paddingBottom)
+                }
+            }
+            scrim?.layoutParams?.height = heading.measuredHeight + dp(16)
         }
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
@@ -205,9 +233,11 @@ internal class SettingsPage(
         shuffleStatus = null
         repeatStatus = null
         results = null
-        val frame = column()
+        val frame = FrameLayout(context)
         screen = frame
         addView(frame, LayoutParams(-1, -1))
+        val heading = column().apply { setPadding(0, topInset, 0, 0) }
+        header = heading
         val selected = page
         val title = LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
@@ -229,9 +259,9 @@ internal class SettingsPage(
                 else android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
             if (android.os.Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
         }, LinearLayout.LayoutParams(0, -2, 1f))
-        frame.addView(title)
+        heading.addView(title)
 
-        if (selected == null) frame.addView(searchField(frame), LinearLayout.LayoutParams(-1, dp(48)).apply {
+        if (selected == null) heading.addView(searchField(heading), LinearLayout.LayoutParams(-1, dp(48)).apply {
             gravity = Gravity.CENTER_HORIZONTAL
             setMargins(dp(16), dp(4), dp(16), dp(12))
         })
@@ -242,9 +272,9 @@ internal class SettingsPage(
         scroller.isSmoothScrollingEnabled = true
         scroller.isVerticalScrollBarEnabled = false
         scroller.clipToPadding = false
-        frame.addView(scroller, LinearLayout.LayoutParams(-1, 0, 1f))
+        frame.addView(scroller, LayoutParams(-1, -1))
         if (selected != Page.APPEARANCE) {
-            frame.addView(appearance, LinearLayout.LayoutParams(0, 0))
+            frame.addView(appearance, LayoutParams(0, 0))
             appearance.isVisible = false
             val content = column().apply {
                 setPadding(
@@ -270,6 +300,11 @@ internal class SettingsPage(
         } else {
             appearance.isVisible = true
         }
+        scrim = TopScrollScrim(context).apply {
+            setColor(scrimColor)
+            frame.addView(this, LayoutParams(-1, 0, Gravity.TOP))
+        }
+        frame.addView(heading, LayoutParams(-1, -2, Gravity.TOP))
         applyContentWidth()
         applyBottomPadding()
         refreshPermission()
@@ -366,7 +401,7 @@ internal class SettingsPage(
         })
     }
 
-    private fun preferredNameRow() = row(R.string.personalization_name, R.drawable.ic_nav_home) {
+    private fun preferredNameRow() = row(R.string.personalization_name, R.drawable.ic_settings_profile) {
         val activity = generateSequence(context) { (it as? ContextWrapper)?.baseContext }
             .filterIsInstance<AppCompatActivity>()
             .firstOrNull()

@@ -121,7 +121,8 @@ class MainActivity : AppCompatActivity() {
             val libraryBars = if (overlaySearchKeyboard) insets.getInsetsIgnoringVisibility(barTypes) else bars
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
             val bottom = if (overlaySearchKeyboard) libraryBars.bottom else maxOf(libraryBars.bottom, ime.bottom)
-            binding.libraryScreen.root.setPadding(libraryBars.left, libraryBars.top, libraryBars.right, bottom)
+            binding.libraryScreen.root.setPadding(libraryBars.left, 0, libraryBars.right, bottom)
+            collection.onStatusInset(libraryBars.top)
             collection.onImeInsets((ime.bottom - bottom).coerceAtLeast(0))
             playerRoot.setPadding(bars.left, bars.top, bars.right, bars.bottom)
             (player as? PortraitPlayer)?.onInsetsChanged()

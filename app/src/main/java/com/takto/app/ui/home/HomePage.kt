@@ -6,11 +6,13 @@ import android.content.res.Configuration
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
 import android.text.TextUtils
 import android.text.format.DateUtils
 import android.view.Gravity
@@ -26,6 +28,7 @@ import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import androidx.appcompat.content.res.AppCompatResources
+import androidx.core.view.ViewCompat
 import androidx.core.view.doOnLayout
 import androidx.core.view.doOnNextLayout
 import androidx.core.view.isVisible
@@ -39,6 +42,8 @@ import com.takto.app.playback.PlaybackConnection
 import com.takto.app.playback.PlaybackState
 import com.takto.app.ui.BottomScrollFade
 import com.takto.app.ui.MetadataTextView
+import com.takto.app.ui.TopScrollScrim
+import com.takto.app.ui.pillAnimationsEnabled
 import java.text.NumberFormat
 import kotlinx.coroutines.CoroutineScope
 import kotlin.math.roundToInt
@@ -55,6 +60,7 @@ internal class HomePage(
     private val onAddedActions: (View, Track) -> Unit,
     private val openAdded: (List<Track>) -> Unit,
     saved: Bundle?,
+    private val onManageLibrary: () -> Unit = openLibrary,
 ) : FrameLayout(context) {
     private val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     private val compact = landscape && resources.configuration.screenHeightDp < 390
@@ -65,6 +71,11 @@ internal class HomePage(
     private val side = dp(if (compact) 12 else 18)
     private val left = column()
     private val sections = column()
+    private val topScrim = TopScrollScrim(context)
+    private var topInset = 0
+    private var footerClearance = 0
+    private val addedRowBounds = Rect()
+    private val addedArtworkPrefetch = dp(58)
     private val scroll = object : ScrollView(context) {
         val edgeFade = BottomScrollFade(this)
 
@@ -76,8 +87,20 @@ internal class HomePage(
         override fun dispatchDraw(canvas: Canvas) {
             edgeFade.draw(canvas) { super.dispatchDraw(canvas) }
         }
+
+        override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+            super.onLayout(changed, left, top, right, bottom)
+            updateAddedArtworkViewport()
+        }
+
+        override fun onScrollChanged(left: Int, top: Int, oldLeft: Int, oldTop: Int) {
+            super.onScrollChanged(left, top, oldLeft, oldTop)
+            updateAddedArtworkViewport()
+        }
     }
-    private val greeting = label(if (compact) 20f else 25f, bold = true)
+    private val greeting = label(if (compact) 20f else 25f, gold, bold = true).apply {
+        ViewCompat.setAccessibilityHeading(this, true)
+    }
     var onPlaybackPalette: (String, Bitmap) -> Unit = { _, _ -> }
     private val playbackImage = image(25)
     private val card = object : FrameLayout(context) {
@@ -90,7 +113,6 @@ internal class HomePage(
     }.apply {
         background = rounded(graphite, 25)
         clipToOutline = true
-        setOnClickListener { revealSeek() }
     }
     private val controls = column()
     private val status = label(9f, gold, true).apply { letterSpacing = .11f }
@@ -107,7 +129,6 @@ internal class HomePage(
         imageTintList = ColorStateList.valueOf(carbon)
         scaleType = ImageView.ScaleType.CENTER
         setOnClickListener {
-            revealSeek()
             playback.togglePlayback()
         }
     }
@@ -135,7 +156,14 @@ internal class HomePage(
     }.apply { isVisible = false }
     private var seekShown = false
     private var seekAnimation: ValueAnimator? = null
-    private val hideSeek = Runnable { if (!dragging) setSeekShown(false) }
+    private var seekTickAt = 0L
+    private val seekTick = Runnable {
+        seekTickAt = 0L
+        syncSeekWindow()
+    }
+    private var seekPlaybackId = saved?.getString("home.seek.media")
+    private var seekPlaying = saved?.getBoolean("home.seek.playing") ?: false
+    private var seekDeadline = saved?.getLong("home.seek.deadline") ?: 0L
     private val welcome = column().apply {
         gravity = Gravity.CENTER
         addView(label(18f, bold = true).apply { setText(R.string.home_welcome) })
@@ -148,6 +176,13 @@ internal class HomePage(
             setOnClickListener { openLibrary() }
         }, LinearLayout.LayoutParams(-2, dp(48)).apply { topMargin = dp(12) })
     }
+    private val pendingHero = column().apply {
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        setPadding(dp(12), 0, dp(12), dp(14))
+        addView(placeholder(88, 8, 4))
+        addView(placeholder(160, 14, 5), LinearLayout.LayoutParams(dp(160), dp(14)).apply { topMargin = dp(8) })
+        addView(placeholder(100, 9, 4), LinearLayout.LayoutParams(dp(100), dp(9)).apply { topMargin = dp(6) })
+    }
     private var state = PlaybackState()
     private var track: Track? = null
     private var artId: String? = null
@@ -156,20 +191,28 @@ internal class HomePage(
     private var recent: List<Album>? = null
     private var added: List<Track> = emptyList()
     private var rediscover: Album? = null
+    private var historyLoading: Boolean? = null
+    private var historyUnavailable = false
+    private var addedLoading: Boolean? = null
+    private var addedUnavailable = false
+    private var seeAllAdded: Button? = null
+    private var addedRows: LinearLayout? = null
+    private var addedRowViews = emptyMap<Track, View>()
     private val recentSlot = column()
     private val addedSlot = column()
     private val rediscoverSlot = column()
     private var restoreScroll = saved?.getInt("home.scroll") ?: 0
     private var restoreRecent = saved?.getInt("home.recent.scroll") ?: 0
     private var recentScroll: HorizontalScrollView? = null
+    private var pendingRecent: View? = null
+    private var pendingRediscover: View? = null
+    private var pendingAdded: View? = null
+    private var skeletonPulse: ValueAnimator? = null
 
     init {
         clipChildren = false
-        left.addView(label(15f, gold, true).apply { setText(R.string.home_wordmark) })
-        left.addView(greeting, LinearLayout.LayoutParams(-1, -2).apply {
-            topMargin = dp(if (compact) 2 else 6)
-        })
-        left.addView(label(12f).apply { setText(R.string.home_subtitle) })
+        left.addView(greeting, LinearLayout.LayoutParams(-1, -2))
+        left.addView(label(12f, ivory).apply { setText(R.string.home_subtitle) })
         left.addView(card, LinearLayout.LayoutParams(-1, if (landscape) 0 else -2, if (landscape) 1f else 0f).apply {
             topMargin = dp(if (compact) 6 else 14)
         })
@@ -190,9 +233,10 @@ internal class HomePage(
             scroll.addView(body)
             addView(scroll, LayoutParams(-1, -1))
         }
+        addView(topScrim, LayoutParams(-1, 0, Gravity.TOP))
         setFooterClearance(0)
         setGreeting("Stranger", -1)
-        renderPlayback(state)
+        renderPlayback(state, loading = true)
     }
 
     private fun installCard(showPlayer: () -> Unit) {
@@ -202,6 +246,7 @@ internal class HomePage(
                 intArrayOf(0x15000000, 0x58000000, 0xe9000000.toInt()))
         }, LayoutParams(-1, -1))
         card.addView(welcome, LayoutParams(-1, -1))
+        card.addView(pendingHero, LayoutParams(-1, -2, Gravity.BOTTOM))
         card.addView(controls, LayoutParams(-1, -2, Gravity.BOTTOM))
         controls.setPadding(dp(12), 0, dp(12), dp(if (compact) 5 else 10))
         val info = column().apply {
@@ -262,32 +307,71 @@ internal class HomePage(
     fun show(visible: Boolean) {
         if (isVisible == visible) return
         isVisible = visible
-        if (visible) revealSeek(animate = false) else resetSeek()
+        if (!visible) resetSeek()
+        syncSkeletonPulse()
     }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        if (isVisible) revealSeek(animate = false)
+        if (isVisible && state.isPlaying) syncSeekWindow()
+        syncSkeletonPulse()
     }
 
     override fun onDetachedFromWindow() {
         resetSeek()
+        stopSkeletonPulse()
         super.onDetachedFromWindow()
     }
 
     private fun revealSeek(animate: Boolean = true) {
-        if (!isVisible || artId == null) return
-        setSeekShown(true, animate)
-        renderProgress()
-        removeCallbacks(hideSeek)
-        if (!dragging && isAttachedToWindow) postDelayed(hideSeek, 2_000L)
+        if (!isVisible || artId == null || !state.isPlaying) return
+        seekDeadline = SystemClock.elapsedRealtime() + SEEK_VISIBLE_MS
+        syncSeekWindow(animate)
+    }
+
+    fun updateSeekPlayback(update: PlaybackState) {
+        val id = update.mediaId?.takeUnless { update.hasPlaybackError }
+        val playing = id != null && update.isPlaying
+        if (playing && (!seekPlaying || id != seekPlaybackId)) {
+            seekDeadline = SystemClock.elapsedRealtime() + SEEK_VISIBLE_MS
+        } else if (!playing && (id != null || update.isConnected || update.connectionFailed || update.hasPlaybackError)) {
+            seekDeadline = 0L
+        } else if (!playing && !update.isConnected) {
+            // Controller reconnects during recreation. Keep the restored deadline until it reports state.
+            return
+        }
+        seekPlaybackId = id
+        seekPlaying = playing
+    }
+
+    private fun syncSeekWindow(animate: Boolean = true) {
+        if (!isVisible) return
+        val remaining = seekDeadline - SystemClock.elapsedRealtime()
+        val shouldShow = state.isPlaying && artId != null && (dragging || remaining > 0L)
+        setSeekShown(shouldShow, animate)
+        if (shouldShow) renderProgress()
+        if (shouldShow && !dragging && isAttachedToWindow) {
+            val delay = remaining.coerceAtMost(PROGRESS_INTERVAL_MS)
+            val tickAt = SystemClock.elapsedRealtime() + delay
+            if (seekTickAt == 0L || tickAt < seekTickAt) {
+                removeCallbacks(seekTick)
+                seekTickAt = tickAt
+                postDelayed(seekTick, delay)
+            }
+        } else stopSeekTick()
     }
 
     private fun resetSeek() {
-        removeCallbacks(hideSeek)
+        stopSeekTick()
         seekMediaId = null
         dragging = false
         setSeekShown(false, animate = false)
+    }
+
+    private fun stopSeekTick() {
+        if (seekTickAt == 0L) return
+        removeCallbacks(seekTick)
+        seekTickAt = 0L
     }
 
     private fun setSeekShown(shown: Boolean, animate: Boolean = true) {
@@ -320,10 +404,19 @@ internal class HomePage(
     }
 
     fun setFooterClearance(px: Int) {
-        val footer = px
-        scroll.edgeFade.setClearance(footer)
-        left.setPadding(side, side, side, if (landscape) footer + dp(8) else 0)
-        sections.setPadding(if (landscape) 0 else side, if (landscape) side else 0, side, footer + dp(18))
+        footerClearance = px
+        scroll.edgeFade.setClearance(px)
+        left.setPadding(side, side + if (landscape) topInset else 0, side, if (landscape) px + dp(8) else 0)
+        sections.setPadding(if (landscape) 0 else side, if (landscape) side else 0, side, px + dp(18))
+    }
+
+    fun setTopOverlay(inset: Int, color: Int) {
+        topScrim.setColor(color)
+        if (topInset == inset) return
+        topInset = inset
+        topScrim.layoutParams = LayoutParams(-1, if (inset > 0) inset + dp(8) else 0, Gravity.TOP)
+        scroll.setPadding(0, inset, 0, 0)
+        if (landscape) left.setPadding(side, side + inset, side, left.paddingBottom)
     }
 
     fun setGreeting(name: String, hour: Int) {
@@ -337,19 +430,28 @@ internal class HomePage(
         updateText(greeting, context.getString(format, name))
     }
 
-    fun renderPlayback(update: PlaybackState, currentTrack: Track? = null) {
+    fun renderPlayback(update: PlaybackState, currentTrack: Track? = null, loading: Boolean = false) {
+        updateSeekPlayback(update)
         state = update
         track = currentTrack
         val id = update.mediaId?.takeUnless { update.hasPlaybackError }
         val available = id != null
-        card.isClickable = available
-        card.isFocusable = available
+        val tappable = available && update.isPlaying
+        if (card.isClickable != tappable) {
+            card.setOnClickListener(if (tappable) View.OnClickListener { revealSeek() } else null)
+            card.isClickable = tappable
+            card.isFocusable = tappable
+        }
         controls.isVisible = available
-        welcome.isVisible = !available
+        pendingHero.isVisible = !available && loading
+        welcome.isVisible = !available && !loading
+        syncSkeletonPulse()
         val previousId = artId
         val songChanged = previousId != id
         if (songChanged) {
             artId = id
+            seekMediaId = null
+            dragging = false
             if (id == null) {
                 playbackImage.clear()
                 resetSeek()
@@ -372,7 +474,11 @@ internal class HomePage(
         }
         seek.isEnabled = seekShown && update.canSeek && duration() != null
         updateText(total, duration()?.let(::time) ?: context.getString(R.string.unknown_duration))
-        if (songChanged) revealSeek(animate = previousId != null) else renderProgress()
+        if (!update.isPlaying) {
+            seekMediaId = null
+            dragging = false
+        }
+        syncSeekWindow()
     }
 
     fun renderProgress() {
@@ -385,25 +491,56 @@ internal class HomePage(
         updateText(elapsed, time(position))
     }
 
-    fun renderCollections(recent: List<Album>, rediscover: Album?, added: List<Track>) {
-        if (this.recent != recent) {
+    fun renderCollections(
+        recent: List<Album>,
+        rediscover: Album?,
+        added: List<Track>,
+        historyLoading: Boolean = false,
+        addedLoading: Boolean = false,
+        hasMoreAdded: Boolean = false,
+        addedUnavailable: Boolean = false,
+        historyUnavailable: Boolean = false,
+    ) {
+        val historyChanged = this.historyLoading != historyLoading || this.historyUnavailable != historyUnavailable
+        this.historyLoading = historyLoading
+        this.historyUnavailable = historyUnavailable
+        if (this.recent != recent || (historyChanged && recent.isEmpty())) {
             this.recent = recent
-            recentScroll = shelf(recentSlot, R.string.home_recent, 0, recent,
-                recentScroll?.scrollX ?: restoreRecent)
-            if (recentScroll != null) restoreRecent = 0
+            pendingRecent = null
+            val offset = recentScroll?.scrollX ?: restoreRecent
+            recentScroll = if (recent.isNotEmpty()) {
+                shelf(recentSlot, R.string.home_recent, 0, recent, offset)
+            } else {
+                recentSlot.removeAllViews()
+                heading(recentSlot, R.string.home_recent, 0)
+                if (historyLoading) pendingRecent = pendingShelf() else emptyMessage(recentSlot,
+                    if (historyUnavailable) R.string.home_recent_unavailable else R.string.home_recent_empty)
+                null
+            }
+            restoreRecent = if (recentScroll != null) 0 else offset
         }
-        if (this.rediscover != rediscover) {
+        if (this.rediscover != rediscover || (historyChanged && rediscover == null)) {
             this.rediscover = rediscover
+            pendingRediscover = null
             rediscoverSlot.removeAllViews()
             if (rediscover != null) {
                 heading(rediscoverSlot, R.string.home_rediscover, R.string.home_rediscover_subtitle)
                 rediscoverSlot.addView(featured(rediscover))
+            } else if (historyLoading) {
+                heading(rediscoverSlot, R.string.home_rediscover, R.string.home_rediscover_subtitle)
+                pendingRediscover = pendingRow(rediscoverSlot, 54, 70)
             }
         }
-        if (this.added != added) {
+        val addedChanged = this.added != added || (added.isEmpty() &&
+            (this.addedLoading != addedLoading || this.addedUnavailable != addedUnavailable))
+        if (addedChanged) {
+            this.addedLoading = addedLoading
+            this.addedUnavailable = addedUnavailable
             this.added = added
-            renderAdded(added)
+            renderAdded()
         }
+        seeAllAdded?.isVisible = hasMoreAdded
+        syncSkeletonPulse()
         if (restoreScroll > 0 && (recent.isNotEmpty() || rediscover != null || added.isNotEmpty())) {
             scroll.doOnNextLayout {
                 scroll.scrollTo(0, restoreScroll)
@@ -415,6 +552,9 @@ internal class HomePage(
     fun save(out: Bundle) {
         out.putInt("home.scroll", restoreScroll.takeIf { it > 0 } ?: scroll.scrollY)
         out.putInt("home.recent.scroll", recentScroll?.scrollX ?: restoreRecent)
+        out.putString("home.seek.media", seekPlaybackId)
+        out.putBoolean("home.seek.playing", seekPlaying)
+        out.putLong("home.seek.deadline", seekDeadline)
     }
 
     private fun heading(host: LinearLayout, title: Int, subtitle: Int) {
@@ -470,38 +610,178 @@ internal class HomePage(
         }
     }
 
-    private fun renderAdded(tracks: List<Track>) {
+    private fun renderAdded() {
+        if (added.isEmpty()) {
+            addedSlot.removeAllViews()
+            pendingAdded = null
+            seeAllAdded = null
+            addedRows = null
+            addedRowViews = emptyMap()
+            if (addedLoading == true) {
+                addedSlot.addView(addedHeading(), LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(6) })
+                pendingAdded = column().apply {
+                    repeat(MAX_ADDED_ROWS) { pendingRow(this, 42, 58) }
+                    addedSlot.addView(this)
+                }
+            } else {
+                heading(addedSlot, R.string.home_recently_added, 0)
+                emptyMessage(addedSlot, if (addedUnavailable) R.string.home_added_unavailable else R.string.home_added_empty)
+                addedSlot.addView(sectionAction(R.string.home_open_library, onManageLibrary),
+                    LinearLayout.LayoutParams(-2, dp(48)))
+            }
+            return
+        }
+        val rows = addedRows ?: installAddedRows()
+        val next = added.take(MAX_ADDED_ROWS).associateWith { track ->
+            addedRowViews[track] ?: addedRow(track) {
+                val position = added.indexOf(track)
+                if (position >= 0) playAdded(added, position)
+            }
+        }
+        for ((track, row) in addedRowViews) {
+            if (track !in next) rows.removeView(row)
+        }
+        next.values.forEachIndexed { index, row ->
+            if (rows.getChildAt(index) !== row) {
+                if (row.parent === rows) rows.removeView(row)
+                rows.addView(row, index)
+            }
+        }
+        addedRowViews = next
+    }
+
+    private fun installAddedRows(): LinearLayout {
         addedSlot.removeAllViews()
-        if (tracks.isEmpty()) return
-        val header = LinearLayout(context).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            addView(label(16f, bold = true).apply {
-                setText(R.string.home_recently_added)
-                setSingleLine(false)
-            }, LinearLayout.LayoutParams(0, -2, 1f))
-            addView(Button(context).apply {
-                setText(R.string.home_see_all)
-                setTextColor(gold)
-                textSize = 12f
-                isAllCaps = false
-                background = null
-                setOnClickListener { openAdded(tracks) }
-            }, LinearLayout.LayoutParams(-2, dp(48)))
+        pendingAdded = null
+        val header = addedHeading().apply {
+            val action = sectionAction(R.string.home_see_all) { openAdded(added) }
+            seeAllAdded = action
+            addView(action, LinearLayout.LayoutParams(-2, dp(48)))
         }
         addedSlot.addView(header, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
-        tracks.take(5).forEachIndexed { index, track ->
-            addedSlot.addView(addedRow(track) { playAdded(tracks, index) })
+        return column().also {
+            addedRows = it
+            addedSlot.addView(it)
         }
     }
 
-    private fun addedRow(track: Track, onPlay: () -> Unit) = LinearLayout(context).apply {
+    private fun updateAddedArtworkViewport() {
+        val rows = addedRows ?: return
+        val first = scroll.scrollY + scroll.paddingTop - addedArtworkPrefetch
+        val last = scroll.scrollY + scroll.height - footerClearance + addedArtworkPrefetch
+        for (index in 0 until rows.childCount) {
+            val row = rows.getChildAt(index) as AddedRow
+            addedRowBounds.set(0, 0, row.width, row.height)
+            scroll.offsetDescendantRectToMyCoords(row, addedRowBounds)
+            row.setArtworkVisible(row.height > 0 && addedRowBounds.bottom > first && addedRowBounds.top < last)
+        }
+    }
+
+    private fun addedHeading() = LinearLayout(context).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        minimumHeight = dp(48)
+        addView(label(16f, bold = true).apply {
+            setText(R.string.home_recently_added)
+            setSingleLine(false)
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+    }
+
+    private fun sectionAction(title: Int, action: () -> Unit) = Button(context).apply {
+        setText(title)
+        setTextColor(gold)
+        textSize = 12f
+        isAllCaps = false
+        background = null
+        setOnClickListener { action() }
+    }
+
+    private fun emptyMessage(host: LinearLayout, message: Int) {
+        host.addView(label(12f).apply {
+            setSingleLine(false)
+            setText(message)
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+    }
+
+    private fun pendingShelf() = LinearLayout(context).apply {
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        clipChildren = true
+        repeat(4) {
+            addView(column().apply {
+                addView(placeholder(92, 92, 10))
+                addView(placeholder(64, 10, 4), LinearLayout.LayoutParams(dp(64), dp(10)).apply { topMargin = dp(5) })
+            }, LinearLayout.LayoutParams(dp(92), -2).apply { marginEnd = dp(10) })
+        }
+        recentSlot.addView(this, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+    }
+
+    private fun pendingRow(host: LinearLayout, artworkSize: Int, rowHeight: Int) = LinearLayout(context).apply {
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        gravity = Gravity.CENTER_VERTICAL
+        background = rounded(graphite, 12)
+        setPadding(dp(8), 0, dp(8), 0)
+        addView(placeholder(artworkSize, artworkSize, 7))
+        addView(column().apply {
+            addView(placeholder(110, 11, 4))
+            addView(placeholder(72, 9, 4), LinearLayout.LayoutParams(dp(72), dp(9)).apply { topMargin = dp(5) })
+        }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(9) })
+        host.addView(this, LinearLayout.LayoutParams(-1, dp(rowHeight)).apply { topMargin = dp(5) })
+    }
+
+    private fun syncSkeletonPulse() {
+        if (!isVisible || !isAttachedToWindow || !pillAnimationsEnabled() ||
+            (!pendingHero.isVisible && pendingRecent == null && pendingRediscover == null && pendingAdded == null)
+        ) {
+            stopSkeletonPulse()
+            return
+        }
+        if (skeletonPulse != null) return
+        skeletonPulse = ValueAnimator.ofFloat(0.68f, 1f).apply {
+            duration = 850L
+            repeatCount = ValueAnimator.INFINITE
+            repeatMode = ValueAnimator.REVERSE
+            addUpdateListener { applySkeletonAlpha(it.animatedValue as Float) }
+            start()
+        }
+    }
+
+    private fun stopSkeletonPulse() {
+        if (skeletonPulse == null) return
+        skeletonPulse?.cancel()
+        skeletonPulse = null
+        applySkeletonAlpha(1f)
+    }
+
+    private fun applySkeletonAlpha(alpha: Float) {
+        pendingHero.alpha = alpha
+        pendingRecent?.alpha = alpha
+        pendingRediscover?.alpha = alpha
+        pendingAdded?.alpha = alpha
+    }
+
+    private fun placeholder(width: Int, height: Int, radius: Int) = View(context).apply {
+        layoutParams = LinearLayout.LayoutParams(dp(width), dp(height))
+        background = rounded((ivory and 0x00FFFFFF) or 0x22_000000, radius)
+    }
+
+    private inner class AddedRow : LinearLayout(this@HomePage.context) {
+        val thumbnail = image(7).apply { setActive(false) }
+        private var artworkVisible = false
+
+        fun setArtworkVisible(visible: Boolean) {
+            if (artworkVisible == visible) return
+            artworkVisible = visible
+            thumbnail.setActive(visible)
+        }
+    }
+
+    private fun addedRow(track: Track, onPlay: () -> Unit) = AddedRow().apply {
         gravity = Gravity.CENTER_VERTICAL
         minimumHeight = dp(58)
         background = rounded(graphite, 12)
         layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(5) }
         setPadding(dp(8), dp(5), dp(2), dp(5))
         setOnClickListener { onPlay() }
-        addView(image(7).apply {
+        addView(thumbnail.apply {
             bind(scope, R.drawable.ic_player_cassette) { size -> artwork.lookup(track.uri, size) }
         }, LinearLayout.LayoutParams(dp(42), dp(42)))
         addView(column().apply {
@@ -621,4 +901,10 @@ internal class HomePage(
         cornerRadius = dp(radius).toFloat()
     }
     private fun dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
+
+    private companion object {
+        const val SEEK_VISIBLE_MS = 2_000L
+        const val PROGRESS_INTERVAL_MS = 250L
+        const val MAX_ADDED_ROWS = 5
+    }
 }
