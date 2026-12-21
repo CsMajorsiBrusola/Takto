@@ -8,6 +8,8 @@ import com.takto.app.library.EmbeddedTags
 import com.takto.app.library.IndexedTrackMetadata
 import com.takto.app.library.LibraryDiscovery
 import com.takto.app.library.LibraryRepository
+import com.takto.app.library.LibraryScanProgress
+import com.takto.app.library.LibraryScanStage
 import com.takto.app.library.LibrarySource
 import com.takto.app.library.TrackMetadataResolver
 import com.takto.app.library.VolumeSnapshot
@@ -15,6 +17,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -44,6 +47,79 @@ class LibrarySynchronizationTest {
 
     @After
     fun close() = database.close()
+
+    @Test
+    fun reportsOnlyResolvedUniqueTracksAndUsesCacheWithoutScanEvents() = runBlocking {
+        source.entries = listOf(track(1), track(1), track(2))
+        val progress = mutableListOf<LibraryScanProgress>()
+        repository.refresh(force = false) { progress.add(it) }
+
+        assertEquals(2, dao.count())
+        assertEquals(2, source.extractions)
+        assertEquals(LibraryScanStage.METADATA, progress.first().stage)
+        assertEquals(0, progress.first().foundTracks)
+        assertEquals(LibraryScanStage.PERSISTENCE, progress.last().stage)
+        assertEquals(2, progress.last().foundTracks)
+        assertTrue(progress.zipWithNext().all { (before, after) ->
+            before.foundTracks <= after.foundTracks &&
+                (before.fraction ?: 0f) <= (after.fraction ?: 0f)
+        })
+        assertTrue(progress.all { (it.fraction ?: 0f) in 0f..<1f })
+
+        progress.clear()
+        source.discoveryError = IllegalStateException("A cache hit must skip discovery")
+        repository.refresh(force = false) { progress.add(it) }
+        assertTrue(progress.isEmpty())
+        assertEquals(2, dao.count())
+    }
+
+    @Test
+    fun emptyDiscoveryReportsZeroAndNoCompletedFraction() = runBlocking {
+        val progress = mutableListOf<LibraryScanProgress>()
+        repository.refresh(force = false) { progress.add(it) }
+        assertEquals(0, dao.count())
+        assertTrue(progress.isNotEmpty())
+        assertTrue(progress.all { it.foundTracks == 0 && (it.fraction ?: 0f) in 0f..<1f })
+    }
+
+    @Test
+    fun sameCountMetadataRefreshRejectsStaleIndexSnapshot() = runBlocking {
+        val original = track(1)
+        source.entries = listOf(original)
+        repository.refresh(force = false)
+        val before = repository.tracks.first()
+
+        source.entries = listOf(original.copy(
+            scanSignature = "updated",
+            indexed = original.indexed.copy(title = "Updated song"),
+        ))
+        val result = repository.refresh(force = true)
+        val after = repository.tracks.first()
+
+        assertEquals(before.size, after.size)
+        assertEquals("Updated song", after.single().metadata.title)
+        assertTrue(!result.matches(before))
+        assertTrue(result.matches(after))
+    }
+
+    @Test
+    fun cancellationAfterWritingFirstBatchRollsBackEntireSynchronization() = runBlocking {
+        source.entries = listOf(track(1))
+        repository.refresh(force = false)
+        val saved = dao.getAll()
+        source.entries = (2L..102L).map { track(it) }
+
+        val failure = runCatching {
+            repository.refresh(force = true) { progress ->
+                if (progress.stage == LibraryScanStage.PERSISTENCE && (progress.fraction ?: 0f) > .91f) {
+                    throw CancellationException("Canceled after a Room write batch")
+                }
+            }
+        }.exceptionOrNull()
+
+        assertTrue(failure is CancellationException)
+        assertEquals(saved, dao.getAll())
+    }
 
     @Test
     fun addsModifiesAndSkipsUnchangedTracksUsingSourceIdentity() = runBlocking {

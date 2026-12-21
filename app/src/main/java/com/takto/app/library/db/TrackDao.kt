@@ -77,9 +77,29 @@ internal abstract class TrackDao {
         inserts: List<TrackEntity>,
         updates: List<TrackEntity>,
         removals: List<Long>,
+        onBatchWritten: ((Int) -> Unit)? = null,
     ) {
-        writeBatch(inserts, updates)
-        removals.chunked(400).forEach { deleteBatch(it) }
+        if (onBatchWritten == null) {
+            writeBatch(inserts, updates)
+            removals.chunked(400).forEach { deleteBatch(it) }
+            return
+        }
+        var written = 0
+        inserts.chunked(100).forEach {
+            insertBatch(it)
+            written += it.size
+            onBatchWritten(written)
+        }
+        updates.chunked(100).forEach {
+            updateBatch(it)
+            written += it.size
+            onBatchWritten(written)
+        }
+        removals.chunked(100).forEach {
+            deleteBatch(it)
+            written += it.size
+            onBatchWritten(written)
+        }
     }
 
     @Transaction

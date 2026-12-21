@@ -40,6 +40,7 @@ internal data class LibraryState(
     val browse: LibraryBrowseState = LibraryBrowseState(),
     val likedSongUris: Set<String> = emptySet(),
     val fullAlbumIndex: AlbumIndex? = null,
+    val scanProgress: LibraryScanProgress? = null,
 ) {
     val browseStatus: LibraryBrowseStatus
         get() = when {
@@ -240,6 +241,7 @@ internal class LibraryViewModel(application: Application) : AndroidViewModel(app
 
     fun refresh(hasPermission: Boolean, force: Boolean = true, userRequested: Boolean = false) {
         if (!hasPermission) {
+            pendingScanResult = null
             observation?.cancel()
             refreshJob?.cancel()
             browseJob?.cancel()
@@ -257,6 +259,7 @@ internal class LibraryViewModel(application: Application) : AndroidViewModel(app
             return
         }
         if (refreshJob?.isActive == true) return
+        pendingScanResult = null
         if (userRequested) mutableManualRefreshResult.value = null
 
         mutableState.update {
@@ -264,6 +267,7 @@ internal class LibraryViewModel(application: Application) : AndroidViewModel(app
                 hasPermission = true,
                 isLoading = true,
                 hasError = false,
+                scanProgress = LibraryScanProgress(LibraryScanStage.DISCOVERY, 0, null),
                 browse = it.browse.copy(isUpdating = it.browse.isUpdating || !hasTrackSnapshot),
             )
         }
@@ -278,18 +282,33 @@ internal class LibraryViewModel(application: Application) : AndroidViewModel(app
             }
         }
         refreshJob = viewModelScope.launch {
-            var failed = false
             try {
-                library.refresh(force)
+                val result = library.refresh(force) { progress ->
+                    mutableState.update {
+                        if (isActive && it.hasPermission) it.copy(scanProgress = progress) else it
+                    }
+                }
+                if (isActive) {
+                    pendingScanResult = result
+                    mutableState.update {
+                        it.copy(
+                            isLoading = false,
+                            scanProgress = LibraryScanProgress(LibraryScanStage.INDEXING, result.count, .98f),
+                        ).completeScanWhenIndexed()
+                    }
+                    releaseCompletedScanResult()
+                }
+                if (userRequested) mutableManualRefreshResult.value = true
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: RuntimeException) {
-                failed = true
-                mutableState.update { it.copy(hasError = !userRequested || it.tracks.isEmpty()) }
-            } finally {
-                if (isActive) mutableState.update { it.copy(isLoading = false) }
+                if (isActive) {
+                    mutableState.update {
+                        it.copy(isLoading = false, scanProgress = null, hasError = !userRequested || it.tracks.isEmpty())
+                    }
+                    if (userRequested) mutableManualRefreshResult.value = false
+                }
             }
-            if (userRequested) mutableManualRefreshResult.value = !failed
         }
     }
 
@@ -312,8 +331,24 @@ internal class LibraryViewModel(application: Application) : AndroidViewModel(app
             browseIndex = index
             mutableState.update {
                 it.copy(browse = result.first, albums = result.second, fullAlbumIndex = albums)
+                    .completeScanWhenIndexed()
             }
+            releaseCompletedScanResult()
         }
+    }
+
+    private var pendingScanResult: LibraryRefreshResult? = null
+
+    private fun LibraryState.completeScanWhenIndexed(): LibraryState {
+        val scan = scanProgress ?: return this
+        if (scan.stage != LibraryScanStage.INDEXING || isLoading || hasError ||
+            !hasTrackSnapshot || browse.isUpdating || pendingScanResult?.matches(tracks) != true
+        ) return this
+        return copy(scanProgress = scan.copy(stage = LibraryScanStage.COMPLETE, fraction = 1f))
+    }
+
+    private fun releaseCompletedScanResult() {
+        if (mutableState.value.scanProgress?.stage == LibraryScanStage.COMPLETE) pendingScanResult = null
     }
 
     private fun readBrowseOptions(): LibraryBrowseOptions {

@@ -137,12 +137,15 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch {
-                    combine(library.state, playback.state, ::Pair).collect { (libraryState, playbackState) ->
+                    val catalog = library.state.map { state ->
+                        if (state.scanProgress == null) state else state.copy(scanProgress = null)
+                    }.distinctUntilChanged()
+                    combine(catalog, playback.state, ::Pair).collect { (libraryState, playbackState) ->
                         collection.render(libraryState, playbackState)
-                        setup?.renderScan(libraryState)
                         if (showingPlayer.value) player.render(playbackState)
                     }
                 }
+                launch { library.state.collect { setup?.renderScan(it) } }
                 launch { player.collectArtwork() }
                 launch {
                     combine(

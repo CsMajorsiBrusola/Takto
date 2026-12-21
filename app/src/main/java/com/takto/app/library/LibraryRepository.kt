@@ -15,6 +15,19 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
+internal data class LibraryRefreshResult(
+    val count: Int,
+    private val writtenTracks: Set<Track>,
+    private val removedTracks: Set<Track>,
+) {
+    fun matches(tracks: List<Track>): Boolean {
+        if (tracks.size != count) return false
+        if (writtenTracks.isEmpty() && removedTracks.isEmpty()) return true
+        val indexed = tracks.toHashSet()
+        return indexed.containsAll(writtenTracks) && removedTracks.none(indexed::contains)
+    }
+}
+
 internal class LibraryRepository(
     private val trackDao: TrackDao,
     private val scanner: LibrarySource,
@@ -42,15 +55,25 @@ internal class LibraryRepository(
         .distinctUntilChanged()
         .flowOn(Dispatchers.Default)
 
-    suspend fun refresh(force: Boolean) = scanLock.withLock {
-        if (force || trackDao.count() == 0 || trackDao.hasOutdatedMetadata(TrackMetadataResolver.VERSION)) {
-            synchronize(reextract = false)
-        }
+    suspend fun refresh(
+        force: Boolean,
+        onProgress: ((LibraryScanProgress) -> Unit)? = null,
+    ): LibraryRefreshResult = scanLock.withLock {
+        if (force) return@withLock synchronize(reextract = false, onProgress)
+        val count = trackDao.count()
+        if (count == 0 || trackDao.hasOutdatedMetadata(TrackMetadataResolver.VERSION)) {
+            synchronize(reextract = false, onProgress)
+        } else LibraryRefreshResult(count, emptySet(), emptySet())
     }
 
-    internal suspend fun fullRescan() = scanLock.withLock { synchronize(reextract = true) }
+    internal suspend fun fullRescan() {
+        scanLock.withLock { synchronize(reextract = true) }
+    }
 
-    private suspend fun synchronize(reextract: Boolean) = withContext(Dispatchers.IO) {
+    private suspend fun synchronize(
+        reextract: Boolean,
+        onProgress: ((LibraryScanProgress) -> Unit)? = null,
+    ) = withContext(Dispatchers.IO) {
         val started = SystemClock.elapsedRealtime()
         val discovery = scanner.discover()
         val discovered = discovery.tracks.associateBy { it.sourceIdentity }
@@ -61,6 +84,23 @@ internal class LibraryRepository(
         var unavailable = 0
         var extractions = 0
         var reprocessed = 0
+        var processed = 0
+        var found = 0
+        var lastReport = SystemClock.elapsedRealtime()
+        onProgress?.invoke(LibraryScanProgress(LibraryScanStage.METADATA, 0, .14f))
+
+        fun reportProcessed(accepted: Boolean) {
+            processed++
+            if (accepted) found++
+            if (onProgress == null) return
+            val now = SystemClock.elapsedRealtime()
+            if (processed == discovered.size || now - lastReport >= 220L) {
+                lastReport = now
+                onProgress(LibraryScanProgress(
+                    LibraryScanStage.METADATA, found, .14f + .69f * processed / discovered.size,
+                ))
+            }
+        }
 
         for ((identity, entry) in discovered) {
             ensureActive()
@@ -69,6 +109,7 @@ internal class LibraryRepository(
                 cached.scanSignature == entry.scanSignature && cached.contentUri == entry.contentUri
             if (!reextract && signatureMatches && cached?.resolverVersion == TrackMetadataResolver.VERSION) {
                 unchanged++
+                reportProcessed(accepted = true)
                 continue
             }
             val extract = reextract || (!signatureMatches && !entry.canReuseLegacyTags(cached))
@@ -82,14 +123,23 @@ internal class LibraryRepository(
                     if (updated != cached) updates.add(updated)
                 }
             }
+            reportProcessed(accepted = resolved != null || cached != null)
         }
+        onProgress?.invoke(LibraryScanProgress(LibraryScanStage.PERSISTENCE, found, .86f))
         val missing = saved.filterKeys { it !in discovered }.values.toList()
         val confirmed = scanner.confirmRemovals(discovery, missing.filter { it.volume in discovery.mountedVolumes })
         val removals = missing.mapNotNull { it.id.takeIf(confirmed::contains) }
         unavailable += missing.size - removals.size
         currentCoroutineContext().ensureActive()
         if (inserts.isNotEmpty() || updates.isNotEmpty() || removals.isNotEmpty()) {
-            trackDao.applySynchronization(inserts, updates, removals)
+            val writeCount = inserts.size + updates.size + removals.size
+            val onBatchWritten: ((Int) -> Unit)? = onProgress?.let { report ->
+                { written -> report(LibraryScanProgress(
+                    LibraryScanStage.PERSISTENCE, found, .90f + .07f * written / writeCount,
+                )) }
+            }
+            onProgress?.invoke(LibraryScanProgress(LibraryScanStage.PERSISTENCE, found, .90f))
+            trackDao.applySynchronization(inserts, updates, removals, onBatchWritten)
         }
         if (BuildConfig.DEBUG) {
             Log.d(
@@ -100,6 +150,9 @@ internal class LibraryRepository(
                     "updated=${updates.size} removed=${removals.size} durationMs=${SystemClock.elapsedRealtime() - started}",
             )
         }
+        val writtenTracks = (inserts.asSequence() + updates.asSequence()).map(TrackEntity::toTrack).toSet()
+        val removedTracks = missing.asSequence().filter { it.id in confirmed }.map(TrackEntity::toTrack).toSet()
+        LibraryRefreshResult(trackDao.count(), writtenTracks, removedTracks)
     }
 
     private val TrackEntity.sourceIdentity get() = volume to mediaStoreId

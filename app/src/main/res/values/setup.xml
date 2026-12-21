@@ -3,10 +3,11 @@
     <string name="setup_welcome">Physical media\nin the digital age.</string>
     <string name="setup_intro">Your music, in your hands.\nOffline, private, and yours.</string>
     <string name="setup_start">Get started</string>
-    <string name="setup_agree">By continuing, you agree to our</string>
+    <string name="setup_legal">By continuing, you agree to our\n%1$s and %2$s.</string>
     <string name="setup_name">What should\nwe call you?</string>
     <string name="setup_personal">Make Takto feel a little more yours.</string>
     <string name="setup_input">Preferred name</string>
+    <string name="setup_placeholder">Enter your name</string>
     <string name="setup_hint">You can change this anytime in Settings.</string>
     <string name="setup_next">Continue</string>
     <string name="setup_skip">Skip for now</string>
@@ -15,14 +16,26 @@
     <string name="setup_local">Your music stays on your device.</string>
     <string name="setup_later">Maybe later</string>
     <string name="setup_finding">Finding your music.</string>
+    <string name="setup_finding_wide">Finding\nyour music.</string>
     <string name="setup_wait">We\'re getting your library ready.</string>
     <string name="setup_background">Continue in background</string>
+    <string name="setup_background_wide">Continue in background →</string>
     <string name="setup_back">Back</string>
-    <string name="setup_count">Songs found · %1$d</string>
+    <string name="setup_step">Step %1$d of 3</string>
+    <string name="setup_searching">Looking for audio files…</string>
+    <string name="setup_discovering">Checking this device for music.</string>
+    <string name="setup_reading_tracks">Reading song details.</string>
+    <string name="setup_saving_library">Saving your music library.</string>
+    <string name="setup_indexing_library">Getting your library ready to browse.</string>
+    <string name="setup_scan_progress">Library scan progress</string>
+    <string name="setup_library_ready">Your library is ready.</string>
+    <plurals name="setup_count">
+        <item quantity="one">%1$d song found</item>
+        <item quantity="other">%1$d songs found</item>
+    </plurals>
     <string name="setup_empty">No music found on this device.</string>
     <string name="setup_error">Could not finish scanning. Try again in Library.</string>
     <string name="setup_home">Go to Home</string>
-    <string name="setup_arrow" translatable="false">‹</string>
     <string name="setup_generic_morning">Good morning.</string>
     <string name="setup_generic_afternoon">Good afternoon.</string>
     <string name="setup_generic_evening">Good evening.</string>
