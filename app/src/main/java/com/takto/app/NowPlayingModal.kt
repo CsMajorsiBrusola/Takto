@@ -282,7 +282,12 @@ internal class NowPlayingModal(
                     }
                     if (abs(travel) <= slop) return false
                     val scrolling = scroll
-                    if (scrolling != null && (step >= 0 || scrolling.canScrollVertically(-1))) return false
+                    val scrollCanConsume = scrolling != null && if (step >= 0) {
+                        scrolling.canScrollVertically(1)
+                    } else {
+                        scrolling.canScrollVertically(-1)
+                    }
+                    if (scrollCanConsume) return false
                     animation?.cancel()
                     dragExtent = extent
                     dragOrigin = if (scrolling == null) startAxis + slop * if (travel > 0) 1 else -1 else last
