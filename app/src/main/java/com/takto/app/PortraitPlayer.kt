@@ -3,6 +3,7 @@ package com.takto.app
 import android.animation.ValueAnimator
 import android.content.res.ColorStateList
 import android.content.res.Configuration
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.media.MediaExtractor
@@ -33,6 +34,7 @@ import com.takto.app.playback.PlaybackConnection
 import com.takto.app.playback.PlaybackState
 import com.takto.app.library.ArtworkPaletteCache
 import com.takto.app.library.ArtworkPalette
+import com.takto.app.library.isArtworkRegionBright
 import com.takto.app.library.Track
 import com.takto.app.library.LibraryAppearancePreferences
 import com.takto.app.library.LibraryBackgroundStyle
@@ -167,6 +169,7 @@ internal class PortraitPlayer(
                 albumArtwork.setImageDrawable(null)
                 albumArtwork.isVisible = false
                 artworkFallback.isVisible = true
+                updateHeaderContrast(null)
             }
             val cached = update.mediaId?.let { paletteCache.cached("home:$it") }
             if ((!immersive && cached != null) || update.mediaId == null) animateBackground(cached?.palette)
@@ -267,6 +270,7 @@ internal class PortraitPlayer(
                 backdrop.setArtwork(bitmap)
                 binding.albumArtwork.isVisible = bitmap != null
                 binding.artworkFallback.isVisible = bitmap == null
+                updateHeaderContrast(bitmap)
                 animateBackground(palette)
                 sourceMime = mime
                 renderAudioSummary()
@@ -553,7 +557,30 @@ internal class PortraitPlayer(
             taktoPortraitHeading.gravity = Gravity.CENTER
             taktoPortraitAlbum.gravity = Gravity.CENTER
         }
+        updateHeaderContrast(if (immersive && landscape) currentArtworkBitmap() else null)
         renderAudioSummary()
+    }
+
+    private var lastLoadedArtwork: Bitmap? = null
+
+    private fun currentArtworkBitmap(): Bitmap? = lastLoadedArtwork
+
+    private fun updateHeaderContrast(bitmap: Bitmap?) {
+        if (bitmap !== lastLoadedArtwork && (bitmap != null || state.mediaId == null)) {
+            lastLoadedArtwork = bitmap
+        }
+        val bright = landscape && immersive && isArtworkRegionBright(
+            bitmap,
+            binding.root.width * .58f,
+            binding.root.height.toFloat(),
+            leftFraction = 0.04f,
+            topFraction = 0.78f,
+            rightFraction = 0.78f,
+            bottomFraction = 0.96f,
+        )
+        val dark = 0xFF111111.toInt()
+        binding.taktoPortraitHeading.setTextColor(if (bright) dark else secondary)
+        binding.taktoPortraitAlbum.setTextColor(if (bright) dark else primary)
     }
 
     private fun View.setHorizontalMargins(start: Int, end: Int) {

@@ -21,6 +21,13 @@ import kotlinx.coroutines.launch
 internal class ImmersiveTrackArtwork(context: Context, attrs: AttributeSet) : View(context, attrs) {
     private val carbon = context.getColor(R.color.takto_portrait_surface)
     var onSurfaceColorChanged: (Int) -> Unit = {}
+    var onMetadataBrightChanged: (Boolean) -> Unit = {}
+    var metadataBright = false
+        private set(value) {
+            if (field == value) return
+            field = value
+            onMetadataBrightChanged(value)
+        }
     var surfaceColor = carbon
         private set(value) {
             if (field == value) return
@@ -106,6 +113,7 @@ internal class ImmersiveTrackArtwork(context: Context, attrs: AttributeSet) : Vi
         binding = null
         requestedSize = 0
         bitmap = null
+        metadataBright = false
         surfaceColor = carbon
         surfaceGradient.shader = null
         renderer.configure(null, 0f, 0f)
@@ -124,14 +132,15 @@ internal class ImmersiveTrackArtwork(context: Context, attrs: AttributeSet) : Vi
         super.onDetachedFromWindow()
     }
 
-    private fun areaWidth() = insetLeftPx + if (wide) heroRight.coerceIn(0, width).toFloat()
-        else width.toFloat() + insetRightPx
+    private fun areaWidth() = if (wide) (insetLeftPx + width.toFloat() + insetRightPx) * .58f
+        else insetLeftPx + width.toFloat() + insetRightPx
 
-    private fun areaHeight() = insetTopPx + heroBottom.toFloat().coerceIn(0f, height.toFloat())
+    private fun areaHeight() = if (wide) insetTopPx + height.toFloat()
+        else insetTopPx + heroBottom.toFloat().coerceIn(0f, height.toFloat())
 
     private fun load() {
         val current = binding ?: return
-        if (width <= 0 || height <= 0 || heroBottom <= 0 || (wide && heroRight <= 0)) return
+        if (width <= 0 || height <= 0 || (!wide && heroBottom <= 0)) return
         val size = current.loader.bucket(maxOf(areaWidth(), areaHeight()).toInt().coerceAtMost(1152))
         if (requestedSize == size) return
         requestedSize = size
@@ -177,7 +186,12 @@ internal class ImmersiveTrackArtwork(context: Context, attrs: AttributeSet) : Vi
     private fun updateGeometry() {
         val w = areaWidth()
         val h = areaHeight()
-        renderer.configure(bitmap, w, h, trailingEdge = wide)
+        renderer.configure(bitmap, w, h, horizontal = wide)
+        metadataBright = wide && isArtworkRegionBright(
+            bitmap, w, h,
+            leftFraction = 0.08f, topFraction = 0.45f,
+            rightFraction = 0.78f, bottomFraction = 0.75f,
+        )
         val gradient = binding?.appearance?.style == LibraryBackgroundStyle.GRADIENT
         surfaceGradient.shader = if (gradient && h > 0 && surfaceColor != carbon) {
             LinearGradient(0f, 0f, 0f, h, surfaceColor, carbon, Shader.TileMode.CLAMP)

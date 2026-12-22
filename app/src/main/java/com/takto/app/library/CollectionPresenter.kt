@@ -499,9 +499,14 @@ internal class CollectionPresenter(
         }
         ui.trackList.adapter = adapter
         ui.trackAlbumTitle.marqueeAfterLastLine = true
+        ui.trackArtwork.onMetadataBrightChanged = { _ ->
+            ui.trackAlbumTitle.setTextColor(ivory)
+            ui.trackAlbumArtist.setTextColor(ivory)
+            ui.trackAlbumStatistics.setTextColor(ivory)
+        }
         ui.trackList.setOnItemClickListener { _, _, position, _ ->
             visibleTracks.getOrNull(ui.trackList.trackPosition(position))
-                ?.let { track -> collectionPositions[track.uri.toString()]?.let { play(it) } }
+                ?.let { track -> collectionPositions[track.uri.toString()]?.let { play(it, openPlayer = false) } }
         }
         ui.trackAnchor.setOnClickListener { closeAlbum() }
         ui.trackBack.setOnClickListener { closeAlbum() }
@@ -764,7 +769,7 @@ internal class CollectionPresenter(
         model.setBrowseOptions(LibraryBrowseOptions())
     }
 
-    private fun play(index: Int, shuffle: Boolean? = null) {
+    private fun play(index: Int, shuffle: Boolean? = null, openPlayer: Boolean = true) {
         val album = detail ?: return
         val source = when {
             album.key == RECENTLY_ADDED_KEY -> RECENTLY_ADDED_KEY
@@ -772,17 +777,23 @@ internal class CollectionPresenter(
             album.isPlaylist -> album.key
             else -> "album:${album.key}"
         }
-        playTracks(album.tracks, index, shuffle, source)
+        playTracks(album.tracks, index, shuffle, source, openPlayer)
     }
 
-    private fun playTracks(tracks: List<Track>, index: Int, shuffle: Boolean?, source: String) {
+    private fun playTracks(
+        tracks: List<Track>,
+        index: Int,
+        shuffle: Boolean?,
+        source: String,
+        openPlayer: Boolean = true,
+    ) {
         if (index !in tracks.indices) return
         if (!playback.state.value.isConnected) {
             Toast.makeText(context, R.string.playback_connection_error, Toast.LENGTH_SHORT).show()
             return
         }
         playback.play(tracks, index, shuffle, source)
-        showPlayer()
+        if (openPlayer) showPlayer()
     }
 
     private fun openAlbum(album: Album, animate: Boolean = true) {

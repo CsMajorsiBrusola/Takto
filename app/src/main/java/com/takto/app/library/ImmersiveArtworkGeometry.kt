@@ -11,6 +11,7 @@ import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.RectF
 import android.graphics.Shader
+import androidx.core.graphics.ColorUtils
 import kotlin.math.roundToInt
 
 /** Reveals the actual surface beneath the cover, including any gradient or animated color. */
@@ -65,4 +66,37 @@ internal class ImmersiveArtworkRenderer {
         val coverColors = floatArrayOf(1f, 1f, .92f, .72f, .35f, .06f, 0f)
             .map { Color.argb((it * 255).roundToInt(), 255, 255, 255) }.toIntArray()
     }
+}
+
+/** Samples the horizontal-mode artwork region to decide whether dark (#111111) text is needed. */
+internal fun isArtworkRegionBright(
+    image: Bitmap?,
+    areaWidth: Float,
+    areaHeight: Float,
+    leftFraction: Float,
+    topFraction: Float,
+    rightFraction: Float,
+    bottomFraction: Float,
+): Boolean {
+    if (image == null || areaWidth <= 0f || areaHeight <= 0f || image.width <= 0 || image.height <= 0) {
+        return false
+    }
+    val scale = maxOf(areaWidth / image.width, areaHeight / image.height)
+    val dx = (areaWidth - image.width * scale) / 2f
+    val dy = (areaHeight - image.height * scale) / 2f
+    val cols = 5
+    val rows = 3
+    var luminanceSum = 0.0
+    var samples = 0
+    for (r in 0 until rows) {
+        val yf = topFraction + (bottomFraction - topFraction) * (r + 0.5f) / rows
+        val by = ((areaHeight * yf - dy) / scale).toInt().coerceIn(0, image.height - 1)
+        for (c in 0 until cols) {
+            val xf = leftFraction + (rightFraction - leftFraction) * (c + 0.5f) / cols
+            val bx = ((areaWidth * xf - dx) / scale).toInt().coerceIn(0, image.width - 1)
+            luminanceSum += ColorUtils.calculateLuminance(image.getPixel(bx, by))
+            samples++
+        }
+    }
+    return samples > 0 && (luminanceSum / samples) > 0.34
 }

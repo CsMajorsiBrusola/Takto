@@ -14,6 +14,7 @@ internal abstract class EdgeColumn(context: Context, attrs: AttributeSet) : Line
     protected abstract val header: View
     protected abstract val body: View
     protected abstract val floats: Boolean
+    protected open fun setBodyTopInset(pixels: Int) {}
     protected abstract fun clearBodyTop(pixels: Int)
     protected open val drawHeaderScrim = true
 
@@ -43,6 +44,7 @@ internal abstract class EdgeColumn(context: Context, attrs: AttributeSet) : Line
         val contentWidth = exact((width - paddingLeft - paddingRight).coerceAtLeast(0))
         header.measure(contentWidth, MeasureSpec.makeMeasureSpec(height, MeasureSpec.AT_MOST))
         val clearance = paddingTop + header.measuredHeight
+        setBodyTopInset(paddingTop)
         clearBodyTop(clearance)
         body.measure(contentWidth, exact((height - paddingBottom).coerceAtLeast(0)))
         if (drawHeaderScrim) {
@@ -83,6 +85,10 @@ internal class TrackEdgeColumn(context: Context, attrs: AttributeSet) : EdgeColu
     override val floats get() = true
 
     override val drawHeaderScrim = false
+
+    override fun setBodyTopInset(pixels: Int) {
+        body.topInset = pixels
+    }
 
     override fun clearBodyTop(pixels: Int) {
         body.headerClearance = pixels

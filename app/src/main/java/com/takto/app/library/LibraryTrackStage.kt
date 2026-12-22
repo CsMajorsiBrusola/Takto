@@ -120,6 +120,7 @@ internal class TrackSelectionLayout(context: Context, attrs: AttributeSet) : Fra
     }
 
     var wide = false
+    var topInset = 0
     var headerClearance = 0
     private val anchor by lazy { findViewById<View>(R.id.track_anchor) }
     private val below by lazy { findViewById<LinearLayout>(R.id.track_below_cassette) }
@@ -128,8 +129,9 @@ internal class TrackSelectionLayout(context: Context, attrs: AttributeSet) : Fra
     private val options by lazy { findViewById<View>(R.id.track_actions) }
     private val caption by lazy { below.findViewById<View>(R.id.track_caption) }
     private val actions by lazy { below.findViewById<LinearLayout>(R.id.track_primary_actions) }
-    private var sideBySideControls: Boolean? = null
+    private var controlsWide: Boolean? = null
     private var gap = 0
+    private var wideBelowTop = 0
     var artworkSpace = 0
         private set
 
@@ -146,18 +148,11 @@ internal class TrackSelectionLayout(context: Context, attrs: AttributeSet) : Fra
         val contentWidth = (width - paddingLeft - paddingRight).coerceAtLeast(0)
         val contentHeight = (height - paddingTop - paddingBottom).coerceAtLeast(0)
         val visibleHeight = (contentHeight - headerClearance - rail.footerClearance).coerceAtLeast(0)
-        val expandedLandscape = wide && resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        val leftWidth = when {
-            expandedLandscape -> contentWidth / 2
-            wide -> (contentWidth * .43f).roundToInt()
-            else -> contentWidth
-        }
+        val leftWidth = if (wide) (contentWidth * .49f).roundToInt() else contentWidth
         gap = dp(if (wide) 12 else 8).coerceAtMost(if (wide) contentWidth - leftWidth else visibleHeight)
-        val railWidth = if (wide) contentWidth - leftWidth - gap else contentWidth
-        val controlThreshold = dp((350 * resources.configuration.fontScale.coerceAtLeast(1f)).roundToInt())
-        val sideBySide = expandedLandscape && leftWidth >= controlThreshold
-        arrangeControls(sideBySide)
-        val actionWidth = (leftWidth - dp(20)).coerceAtLeast(0).coerceAtMost(dp(if (sideBySide) 480 else 340))
+        val railWidth = if (wide) (contentWidth - leftWidth - gap).coerceAtLeast(0) else contentWidth
+        arrangeControls(wide)
+        val actionWidth = (leftWidth - dp(if (wide) 24 else 20)).coerceAtLeast(0).coerceAtMost(dp(340))
         val target = if (wide) this else rail.artworkHeader
         if (below.parent !== target) {
             (below.parent as ViewGroup).removeView(below)
@@ -169,15 +164,20 @@ internal class TrackSelectionLayout(context: Context, attrs: AttributeSet) : Fra
             bottomMargin = if (wide) 0 else dp(24)
         }
         below.measure(exact(actionWidth), atMost(visibleHeight))
-        val room = (visibleHeight - below.measuredHeight).coerceAtLeast(0)
-        artworkSpace = when {
-            expandedLandscape -> minOf(room, leftWidth)
-            wide -> minOf(room, dp(220))
-            else -> minOf(dp(232), (room * .52f).roundToInt(), (room - dp(68) - dp(24)).coerceAtLeast(0))
+        if (wide) {
+            val bottomMargin = dp(12).coerceAtMost((visibleHeight / 10).coerceAtLeast(0))
+            val safeBottom = (contentHeight - rail.footerClearance - bottomMargin).coerceAtLeast(0)
+            val minBelowTop = (topInset + dp(40)).coerceAtMost(safeBottom.coerceAtLeast(topInset))
+            wideBelowTop = (safeBottom - below.measuredHeight).coerceAtLeast(minBelowTop)
+            artworkSpace = 0
+            anchor.measure(exact(leftWidth), exact((wideBelowTop - headerClearance).coerceAtLeast(0)))
+        } else {
+            val room = (visibleHeight - below.measuredHeight).coerceAtLeast(0)
+            artworkSpace = minOf(dp(232), (room * .52f).roundToInt(), (room - dp(68) - dp(24)).coerceAtLeast(0))
+            anchor.measure(exact(leftWidth), exact(artworkSpace))
         }
-        anchor.measure(exact(leftWidth), exact(artworkSpace))
         rail.setFocusAxis(null)
-        rail.headerClearance = headerClearance
+        rail.headerClearance = if (wide) topInset + dp(8) else headerClearance
         rail.setHeroHeight(if (wide) 0 else artworkSpace + below.measuredHeight + dp(24))
         rail.measure(exact(railWidth), exact(contentHeight))
         if (empty.isVisible) empty.measure(atMost(railWidth), atMost(visibleHeight))
@@ -192,7 +192,7 @@ internal class TrackSelectionLayout(context: Context, attrs: AttributeSet) : Fra
         val x = paddingLeft
         val y = paddingTop
         place(anchor, x, y + headerClearance)
-        if (wide) place(below, x + (anchor.measuredWidth - below.measuredWidth) / 2, anchor.bottom)
+        if (wide) place(below, x + (anchor.measuredWidth - below.measuredWidth) / 2, y + wideBelowTop)
         val railX = if (wide) anchor.right + gap else x
         val railY = y
         place(rail, railX, railY)
@@ -200,37 +200,27 @@ internal class TrackSelectionLayout(context: Context, attrs: AttributeSet) : Fra
             if (wide) railY + (rail.height - rail.footerClearance - empty.measuredHeight).coerceAtLeast(0) / 2
             else (railY + headerClearance + rail.artworkHeader.layoutParams.height + dp(8))
                 .coerceAtMost((height - rail.footerClearance - empty.measuredHeight).coerceAtLeast(0)))
-        if (options.isVisible) place(options, anchor.right - options.measuredWidth, y + headerClearance)
+        if (options.isVisible) {
+            val optionsY = if (wide) (y + headerClearance - options.measuredHeight).coerceAtLeast(y + topInset)
+            else y + headerClearance
+            place(options, anchor.right - options.measuredWidth, optionsY)
+        }
     }
 
-    private fun arrangeControls(sideBySide: Boolean) {
-        if (sideBySideControls == sideBySide) return
-        sideBySideControls = sideBySide
-        below.orientation = if (sideBySide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
-        below.gravity = Gravity.CENTER_VERTICAL
-        caption.layoutParams = if (sideBySide) {
-            LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
-        } else {
-            LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
-        }
-        actions.orientation = if (sideBySide) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
-        actions.layoutParams = LinearLayout.LayoutParams(
-            if (sideBySide) dp(116) else LayoutParams.MATCH_PARENT,
-            if (sideBySide) LayoutParams.WRAP_CONTENT else dp(44),
-        ).apply {
-            if (sideBySide) marginStart = dp(12) else topMargin = dp(20)
+    private fun arrangeControls(compactSpacing: Boolean) {
+        if (controlsWide == compactSpacing) return
+        controlsWide = compactSpacing
+        below.orientation = LinearLayout.VERTICAL
+        below.gravity = Gravity.CENTER_HORIZONTAL
+        caption.layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+        actions.orientation = LinearLayout.HORIZONTAL
+        actions.layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(44)).apply {
+            topMargin = dp(if (compactSpacing) 14 else 20)
         }
         for (index in 0 until actions.childCount) {
-            val button = actions.getChildAt(index)
-            button.layoutParams = if (sideBySide) {
-                LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(44)).apply {
-                    if (index > 0) topMargin = dp(6)
-                }
-            } else {
-                LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply {
-                    marginStart = dp(2)
-                    marginEnd = dp(2)
-                }
+            actions.getChildAt(index).layoutParams = LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply {
+                marginStart = dp(2)
+                marginEnd = dp(2)
             }
         }
     }
