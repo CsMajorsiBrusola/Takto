@@ -32,7 +32,7 @@ internal class NowPlayingPanels(
     }
 
     fun options(mediaId: String?, title: String?, artist: String?, actions: List<NowPlayingAction>) {
-        val sheet = NowPlayingSheet(context, sideWidthDp = 340)
+        val sheet = NowPlayingSheet(context, sideWidthDp = 340, canExpand = false)
         if (mediaId != null) {
             val header = LinearLayout(context).apply {
                 gravity = Gravity.CENTER_VERTICAL

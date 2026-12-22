@@ -20,7 +20,11 @@ import android.widget.TextView
 import androidx.core.graphics.ColorUtils
 import kotlin.math.roundToInt
 
-internal class NowPlayingSheet(private val context: Context, sideWidthDp: Int = 300) {
+internal class NowPlayingSheet(
+    private val context: Context,
+    sideWidthDp: Int = 300,
+    private val canExpand: Boolean = true,
+) {
     val landscape = context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     val carbon = context.getColor(R.color.takto_portrait_surface)
     val ivory = context.getColor(R.color.takto_portrait_primary)
@@ -35,22 +39,18 @@ internal class NowPlayingSheet(private val context: Context, sideWidthDp: Int = 
         addView(View(context).apply {
             background = rounded(ColorUtils.setAlphaComponent(ivory, 90), 3)
         }, FrameLayout.LayoutParams(dp(34), dp(4), Gravity.CENTER))
-        contentDescription = context.getString(R.string.now_expand_sheet)
-        isFocusable = true
+        if (canExpand) {
+            contentDescription = context.getString(R.string.now_expand_sheet)
+            isFocusable = true
+        }
     }
     private var compact = false
     private val modal = NowPlayingModal(
         context, body, landscape,
         sideWidth = dp(sideWidthDp),
         fillSideHeight = true,
-        openingSize = { available ->
-            if (landscape) (available * .53f).roundToInt().coerceIn(dp(300), dp(540))
-            else (available * .67f).roundToInt().let { if (compact) minOf(dp(390), it) else it }
-        },
-        expandedSize = { available ->
-            if (landscape) (available * .76f).roundToInt().coerceAtMost(dp(760))
-            else (available * .94f).roundToInt()
-        },
+        openingSize = ::openingSize,
+        expandedSize = ::expandedSize,
     )
 
     init {
@@ -59,8 +59,17 @@ internal class NowPlayingSheet(private val context: Context, sideWidthDp: Int = 
             gravity = Gravity.CENTER_HORIZONTAL
         })
         modal.addDragTarget(handle)
-        handle.setOnClickListener { modal.toggleExpanded() }
+        if (canExpand) handle.setOnClickListener { modal.toggleExpanded() }
     }
+
+    private fun openingSize(available: Int) =
+        if (landscape) (available * .53f).roundToInt().coerceIn(dp(300), dp(540))
+        else (available * .67f).roundToInt().let { if (compact) minOf(dp(390), it) else it }
+
+    private fun expandedSize(available: Int) =
+        if (!canExpand) openingSize(available)
+        else if (landscape) (available * .76f).roundToInt().coerceAtMost(dp(760))
+        else (available * .94f).roundToInt()
 
     fun addDragTarget(view: View) = modal.addDragTarget(view)
     fun setScrollTarget(view: View) = modal.setScrollTarget(view)
