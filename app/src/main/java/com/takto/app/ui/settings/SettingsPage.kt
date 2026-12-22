@@ -5,11 +5,17 @@ import android.content.ContextWrapper
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.content.res.Configuration
+import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.TextPaint
+import android.text.method.LinkMovementMethod
+import android.text.style.ClickableSpan
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.LayoutInflater
@@ -56,6 +62,7 @@ internal class SettingsPage(
         PRIVACY(R.string.settings_privacy, R.drawable.ic_settings_shield),
         TERMS(R.string.settings_terms, R.drawable.ic_settings_document),
         LICENSES(R.string.settings_licenses, R.drawable.ic_settings_code),
+        CREDITS(R.string.settings_credits, R.drawable.ic_settings_info),
     }
 
     private data class Option(val page: Page, val title: Int, val anchor: Int)
@@ -370,6 +377,7 @@ internal class SettingsPage(
         } else {
             groups.forEach { (heading, pages) -> group(content, heading, pages) }
         }
+        if (query.isBlank()) content.addView(applicationFooter())
     }
 
     private fun group(host: LinearLayout, heading: Int, entries: List<Page>) {
@@ -442,9 +450,62 @@ internal class SettingsPage(
                         setPadding(dp(12), dp(12), dp(12), dp(12))
                     })
                 }
+                Page.CREDITS -> append(note(
+                    R.string.settings_credits,
+                    R.string.settings_credits_body,
+                ))
                 Page.APPEARANCE -> Unit
             }
         })
+    }
+
+    private fun applicationFooter() = column().apply {
+        gravity = Gravity.CENTER
+        setPadding(dp(12), dp(8), dp(12), dp(12))
+        val muted = context.getColor(R.color.takto_portrait_secondary)
+        val text = SpannableStringBuilder().apply {
+            append(context.getString(R.string.settings_footer_brand_version, BuildConfig.VERSION_NAME))
+            append("  ·  ")
+            appendFooterLink(this, R.string.settings_footer_github) {
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/CsMajorsiBrusola/Takto")))
+            }
+            append("  ·  ")
+            appendFooterLink(this, R.string.settings_footer_license) { open(Page.LICENSES) }
+            append("  ·  ")
+            appendFooterLink(this, R.string.settings_footer_credits) { open(Page.CREDITS) }
+        }
+        addView(TextView(context).apply {
+            this.text = text
+            textSize = 12f
+            setTextColor(muted)
+            gravity = Gravity.CENTER
+            movementMethod = LinkMovementMethod.getInstance()
+            highlightColor = Color.TRANSPARENT
+        }, LinearLayout.LayoutParams(-1, -2))
+        addView(TextView(context).apply {
+            setText(R.string.settings_tagline)
+            textSize = 11f
+            setTextColor(muted)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(4), 0, 0)
+        })
+    }
+
+    private fun appendFooterLink(
+        text: SpannableStringBuilder,
+        label: Int,
+        click: () -> Unit,
+    ) {
+        val start = text.length
+        text.append(context.getString(label))
+        text.setSpan(object : ClickableSpan() {
+            override fun onClick(widget: View) = click()
+
+            override fun updateDrawState(ds: TextPaint) {
+                ds.color = champagne
+                ds.isUnderlineText = true
+            }
+        }, start, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     }
 
     private fun row(

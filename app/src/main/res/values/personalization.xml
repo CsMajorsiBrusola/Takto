@@ -3,11 +3,13 @@
     <string name="personalization_title">Let\'s make it yours.</string>
     <string name="personalization_subtitle">What should we call you?</string>
     <string name="personalization_name">Your preferred name</string>
+    <string name="personalization_prompt">How should Takto. greet you?</string>
+    <string name="personalization_input_hint">Enter your name</string>
     <string name="personalization_supporting">Just a little something to make Takto feel more like yours.</string>
     <string name="personalization_privacy">Your name stays on this device.</string>
     <string name="personalization_continue">Continue</string>
     <string name="personalization_skip">Skip for now</string>
     <string name="personalization_save">Save</string>
-    <string name="personalization_remove">Remove</string>
+    <string name="personalization_cancel">Cancel</string>
     <string name="personalization_stranger">Stranger</string>
 </resources>
