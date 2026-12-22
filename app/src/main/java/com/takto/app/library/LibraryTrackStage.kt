@@ -341,8 +341,10 @@ internal class TrackSelectionMotion(private val ui: ScreenLibraryBinding, privat
         ui.coverGroup.alpha = if (ui.flow.isVisible) 1f else 1f - value
         // The edge-to-edge track surface is painted behind both siblings.
         ui.browse.alpha = if (value == 1f) 0f else 1f
-        ui.trackArtwork.progress = value
         ui.detail.alpha = value
+        // LibrarySurfaceLayout draws the backdrop using detail.alpha. An alpha change on
+        // the child alone can reuse the parent's cached drawing until the next scroll.
+        ui.root.invalidate()
         ui.trackList.translationX = (1f - value) * 18f * ui.root.resources.displayMetrics.density
         ui.heading.alpha = 1f - value
         ui.message.alpha = 1f - value

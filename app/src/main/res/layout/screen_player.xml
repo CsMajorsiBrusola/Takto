@@ -127,6 +127,16 @@
                 android:layout_weight="1"
                 android:orientation="vertical">
 
+                <TextView
+                    android:id="@+id/immersive_quality"
+                    style="@style/takto_portrait_caption"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textColor="@color/player_champagne"
+                    android:visibility="gone" />
+
                 <com.takto.app.ui.MetadataTextView
                     android:id="@+id/track_title"
                     android:layout_width="match_parent"
@@ -150,14 +160,6 @@
                     android:textSize="14sp" />
             </LinearLayout>
 
-            <ImageButton
-                android:id="@+id/cassette_hint"
-                style="@style/takto_portrait_icon"
-                android:layout_marginStart="8dp"
-                android:contentDescription="@string/takto_portrait_cassette"
-                android:padding="9dp"
-                android:src="@drawable/ic_player_cassette"
-                app:tint="@color/takto_portrait_primary" />
         </LinearLayout>
         <TextView
             android:id="@+id/player_status"
@@ -209,6 +211,61 @@
             app:layout_constraintEnd_toEndOf="@id/seek_bar"
             app:layout_constraintTop_toTopOf="@id/elapsed_time" />
 
+        <TextView
+            android:id="@+id/audio_info"
+            style="@style/takto_portrait_caption"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:maxLines="1"
+            android:textColor="@color/player_champagne"
+            app:layout_constraintStart_toEndOf="@id/elapsed_time"
+            app:layout_constraintEnd_toStartOf="@id/total_time"
+            app:layout_constraintTop_toTopOf="@id/elapsed_time" />
+
+        <LinearLayout
+            android:id="@+id/volume_row"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:visibility="gone"
+            app:layout_constraintStart_toStartOf="@id/seek_bar"
+            app:layout_constraintEnd_toEndOf="@id/seek_bar"
+            app:layout_constraintTop_toBottomOf="@id/takto_portrait_transport">
+            <ImageView
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/volume_low" />
+            <SeekBar
+                android:id="@+id/media_volume"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_weight="1"
+                android:layout_marginHorizontal="7dp"
+                android:contentDescription="@string/now_media_volume"
+                android:minHeight="3dp"
+                android:maxHeight="3dp"
+                android:progressDrawable="@drawable/bg_player_seek_track"
+                android:thumb="@drawable/bg_player_seek_thumb"
+                android:splitTrack="false" />
+            <ImageView
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/volume_high" />
+        </LinearLayout>
+        <TextView
+            android:id="@+id/output_name"
+            style="@style/takto_portrait_caption"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:maxLines="1"
+            android:ellipsize="end"
+            app:layout_constrainedWidth="true"
+            android:visibility="gone"
+            app:layout_constraintStart_toStartOf="@id/takto_portrait_footer"
+            app:layout_constraintEnd_toEndOf="@id/takto_portrait_footer"
+            app:layout_constraintTop_toBottomOf="@id/takto_portrait_footer" />
         <LinearLayout
             android:id="@+id/takto_portrait_transport"
             android:layout_width="0dp"
@@ -266,33 +323,28 @@
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintTop_toBottomOf="@id/takto_portrait_transport"
+            app:layout_constraintTop_toBottomOf="@id/volume_row"
             app:layout_constraintVertical_bias="0">
 
             <ImageButton
                 android:id="@+id/lyrics"
                 style="@style/takto_portrait_icon"
                 android:src="@drawable/takto_portrait_lyrics"
-                android:contentDescription="@string/takto_portrait_lyrics_unavailable"
+                android:contentDescription="@string/now_lyrics"
                 app:tint="@color/takto_portrait_primary" />
 
-            <androidx.appcompat.widget.AppCompatTextView
-                android:id="@+id/audio_info"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:background="?attr/selectableItemBackground"
-                android:ellipsize="end"
-                android:gravity="center"
-                android:minHeight="48dp"
-                android:textColor="@color/player_champagne"
-                android:textSize="14sp"
-                android:maxLines="1" />
+            <Space android:id="@+id/space_before_audio_output" android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" android:visibility="gone" />
+            <ImageButton
+                android:id="@+id/audio_output"
+                style="@style/takto_portrait_icon"
+                android:src="@drawable/ic_player_sound"
+                android:contentDescription="@string/now_audio_output" />
+            <Space android:id="@+id/space_before_queue" android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" android:visibility="gone" />
             <ImageButton
                 android:id="@+id/queue"
                 style="@style/takto_portrait_icon"
                 android:src="@drawable/takto_portrait_queue"
-                android:contentDescription="@string/takto_portrait_queue_unavailable"
+                android:contentDescription="@string/now_queue"
                 app:tint="@color/takto_portrait_primary" />
         </LinearLayout>
     </androidx.constraintlayout.widget.ConstraintLayout>

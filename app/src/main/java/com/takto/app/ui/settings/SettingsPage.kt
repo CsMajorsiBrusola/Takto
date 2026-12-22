@@ -34,7 +34,6 @@ import com.takto.app.databinding.SearchInputBinding
 import com.takto.app.playback.PlaybackConnection
 import com.takto.app.playback.PlaybackState
 import com.takto.app.ui.TopScrollScrim
-import com.takto.app.ui.landscape.CassetteSettings
 import com.takto.app.ui.personalization.PreferredNameDialog
 import com.takto.app.ui.pillAnimationsEnabled
 import kotlin.math.roundToInt
@@ -52,7 +51,6 @@ internal class SettingsPage(
         PLAYBACK(R.string.settings_playback, R.drawable.ic_player_next),
         LOCAL(R.string.settings_local_music, R.drawable.ic_settings_music),
         APPEARANCE(R.string.settings_appearance, R.drawable.ic_settings_palette),
-        CASSETTE(R.string.settings_cassette, R.drawable.ic_player_cassette),
         PERFORMANCE(R.string.settings_performance, R.drawable.ic_settings_speed),
         ABOUT(R.string.settings_about, R.drawable.ic_settings_info),
         GUIDE(R.string.settings_getting_started, R.drawable.ic_settings_book),
@@ -65,7 +63,7 @@ internal class SettingsPage(
 
     private val groups = listOf(
         R.string.settings_music to listOf(Page.PLAYBACK, Page.LOCAL),
-        R.string.settings_personalization to listOf(Page.APPEARANCE, Page.CASSETTE),
+        R.string.settings_personalization to listOf(Page.APPEARANCE),
         R.string.settings_system to listOf(Page.PERFORMANCE),
         R.string.settings_legal to listOf(Page.ABOUT, Page.GUIDE, Page.PRIVACY, Page.TERMS, Page.LICENSES),
     )
@@ -82,11 +80,6 @@ internal class SettingsPage(
         Option(Page.APPEARANCE, R.string.library_appearance_glow, R.id.background_glow),
         Option(Page.APPEARANCE, R.string.library_appearance_intensity, R.id.background_intensity),
         Option(Page.APPEARANCE, R.string.library_appearance_reset, R.id.restore_appearance),
-        Option(Page.CASSETTE, R.string.settings_cassette_artwork, R.id.settings_cassette_artwork_row),
-        Option(Page.CASSETTE, R.string.settings_cassette_graphite, R.id.settings_cassette_graphite_row),
-        Option(Page.CASSETTE, R.string.settings_cassette_champagne, R.id.settings_cassette_champagne_row),
-        Option(Page.CASSETTE, R.string.settings_cassette_ivory, R.id.settings_cassette_ivory_row),
-        Option(Page.CASSETTE, R.string.settings_cassette_custom, R.id.settings_cassette_custom_row),
     )
     private val ivory = context.getColor(R.color.takto_portrait_primary)
     private val champagne = context.getColor(R.color.player_champagne)
@@ -294,7 +287,6 @@ internal class SettingsPage(
                     results = content
                     drawResults()
                 }
-                Page.CASSETTE -> content.addView(CassetteSettings(context))
                 else -> fillSubpage(content, selected)
             }
         } else {
@@ -450,7 +442,7 @@ internal class SettingsPage(
                         setPadding(dp(12), dp(12), dp(12), dp(12))
                     })
                 }
-                Page.APPEARANCE, Page.CASSETTE -> Unit
+                Page.APPEARANCE -> Unit
             }
         })
     }

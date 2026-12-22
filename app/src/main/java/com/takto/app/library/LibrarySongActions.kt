@@ -45,39 +45,58 @@ internal class LibrarySongActions(
     private var dialog: AlertDialog? = null
     private var metadataJob: Job? = null
 
-    fun show(anchor: View, track: Track) {
+    fun show(anchor: View, track: Track, goToAlbum: (() -> Unit)?, goToArtist: (() -> Unit)?) {
         dismiss()
         if (!anchor.isAttachedToWindow) return
         val menu = LibrarySongMenuBinding.inflate(LayoutInflater.from(context))
         val key = track.uri.toString()
         val liked = key in model.state.value.likedSongUris
         menu.songActionLike.setText(if (liked) R.string.song_action_unlike else R.string.song_action_like)
-        if (liked) menu.songActionLike.setCompoundDrawablesRelativeWithIntrinsicBounds(0, R.drawable.song_action_liked, 0, 0)
 
-        fun action(view: View, perform: () -> Unit) = view.setOnClickListener {
-            popup?.dismiss()
-            perform()
+        val ivory = context.getColor(R.color.takto_portrait_primary)
+        val champagne = context.getColor(R.color.player_champagne)
+        fun action(view: TextView, icon: Int, tint: Int = ivory, perform: (() -> Unit)?) {
+            val drawable = context.getDrawable(icon)?.mutate()?.apply {
+                setBounds(0, 0, dp(22), dp(22))
+                setTint(tint)
+            }
+            view.setCompoundDrawablesRelative(drawable, null, null, null)
+            view.isEnabled = perform != null
+            view.alpha = if (perform == null) .5f else 1f
+            if (perform != null) view.setOnClickListener {
+                popup?.dismiss()
+                perform()
+            }
         }
-        action(menu.songActionLike) {
-            model.setSongLiked(key, !liked)
+        action(menu.songActionAlbum, R.drawable.ic_player_artwork, perform = goToAlbum)
+        action(menu.songActionArtist, R.drawable.ic_settings_profile, perform = goToArtist)
+        action(menu.songActionLike, if (liked) R.drawable.song_action_liked else R.drawable.now_like_outline,
+            if (liked) champagne else ivory) {
+            model.setSongLiked(key, key !in model.state.value.likedSongUris)
         }
-        action(menu.songActionPlaylist) { showPlaylists(track) }
-        action(menu.songActionInfo) { showInfo(track) }
-        action(menu.songActionNext) { queue(track, next = true) }
-        action(menu.songActionQueue) { queue(track, next = false) }
+        action(menu.songActionPlaylist, R.drawable.song_action_playlist) { showPlaylists(track) }
+        action(menu.songActionNext, R.drawable.ic_player_next) { queue(track, next = true) }
+        action(menu.songActionQueue, R.drawable.song_action_queue) { queue(track, next = false) }
+        action(menu.songActionInfo, R.drawable.song_action_info) { showInfo(track) }
 
         val visible = Rect().also(anchor::getWindowVisibleDisplayFrame)
         val inset = dp(8)
         if (visible.width() <= inset * 2 || visible.height() <= inset * 2) return
-        val width = minOf(dp(320), visible.width() - inset * 2)
-        menu.root.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+        val widthLimit = visible.width() - inset * 2
+        menu.root.measure(View.MeasureSpec.makeMeasureSpec(widthLimit, View.MeasureSpec.AT_MOST),
             View.MeasureSpec.makeMeasureSpec(visible.height() - inset * 2, View.MeasureSpec.AT_MOST))
-        val height = menu.root.measuredHeight
+        val width = menu.root.measuredWidth
         val location = IntArray(2).also(anchor::getLocationOnScreen)
         val x = (location[0] + anchor.width - width)
             .coerceIn(visible.left + inset, visible.right - width - inset)
         val bottom = location[1] + anchor.height
-        val top = (if (bottom + height <= visible.bottom - inset) bottom else location[1] - height)
+        val above = (location[1] - visible.top - inset).coerceAtLeast(0)
+        val below = (visible.bottom - inset - bottom).coerceAtLeast(0)
+        val desiredHeight = menu.root.measuredHeight
+        val openBelow = desiredHeight <= below || below >= above
+        val height = minOf(desiredHeight, if (openBelow) below else above)
+        if (height <= 0) return
+        val top = (if (openBelow) bottom else location[1] - height)
             .coerceIn(visible.top + inset, visible.bottom - height - inset)
 
         val window = PopupWindow(menu.root, width, height, true).apply {
@@ -97,11 +116,11 @@ internal class LibrarySongActions(
         metadataJob = null
     }
 
-    private fun queue(track: Track, next: Boolean) {
+    fun queue(track: Track, next: Boolean) {
         if (!onQueue(track, next)) message(R.string.song_action_queue_error)
     }
 
-    private fun showPlaylists(track: Track) {
+    fun showPlaylists(track: Track) {
         val playlists = model.state.value.playlists
         val covers = SupervisorJob(scope.coroutineContext[Job])
         val coverScope = CoroutineScope(scope.coroutineContext + covers)
@@ -172,7 +191,7 @@ internal class LibrarySongActions(
         }
     }
 
-    private fun showInfo(track: Track) {
+    fun showInfo(track: Track) {
         metadataJob = scope.launch {
             val rows = withContext(Dispatchers.IO) { songInfo(track) }
             val info = AlertDialog.Builder(context, R.style.CollectionDialog)

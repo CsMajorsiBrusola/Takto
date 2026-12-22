@@ -23,8 +23,6 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.takto.app.databinding.ActivityMainBinding
 import com.takto.app.databinding.ScreenPlayerBinding
-import com.takto.app.ui.landscape.CassetteView
-import com.takto.app.ui.landscape.LandscapeCassettePresenter
 import com.takto.app.library.CollectionPresenter
 import com.takto.app.library.LibraryViewModel
 import com.takto.app.playback.PlaybackConnection
@@ -87,15 +85,33 @@ class MainActivity : AppCompatActivity() {
         library = ViewModelProvider(this)[LibraryViewModel::class.java]
         val playerModel = ViewModelProvider(this)[PlayerViewModel::class.java]
         playback = playerModel.playback
-        val playerRoot = if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
-            val cassette = layoutInflater.inflate(R.layout.screen_cassette, binding.root, false) as CassetteView
-            player = LandscapeCassettePresenter(cassette, playback, playerModel.artwork)
-            cassette
-        } else {
-            val screen = ScreenPlayerBinding.inflate(layoutInflater, binding.root, false)
-            player = PortraitPlayer(screen, playback, playerModel.artwork) { showPlayer(false) }
-            screen.root
-        }
+        val screen = ScreenPlayerBinding.inflate(layoutInflater, binding.root, false)
+        player = PortraitPlayer(screen, playback, playerModel.artwork,
+            liked = { it in library.state.value.likedSongUris },
+            toggleLike = { library.setSongLiked(it, it !in library.state.value.likedSongUris) },
+            songActions = { id -> collection.nowPlayingSongActions(id) { showPlayer(false) } },
+            paletteCache = library.artworkPalettes,
+            indexedTrack = { id ->
+                val uri = android.net.Uri.parse(id)
+                library.state.value.fullAlbumIndex?.albumFor(uri)?.tracks?.firstOrNull { it.uri == uri }
+            },
+            queueSourceName = { source, album ->
+                when {
+                    source?.startsWith("album:") == true ->
+                        library.state.value.fullAlbumIndex?.byKey?.get(source.removePrefix("album:"))?.title
+                            ?: album
+                    source?.startsWith("playlist:") == true ->
+                        library.state.value.playlists.firstOrNull {
+                            it.playlist.id.toString() == source.removePrefix("playlist:")
+                        }?.playlist?.name
+                    source == "system:liked" -> library.likedPlaylistTitle
+                    source == "home_recently_added" -> getString(R.string.now_queue_recently_added)
+                    source == "global_search" -> getString(R.string.now_queue_search)
+                    else -> null
+                }?.takeIf { it.isNotBlank() } ?: getString(R.string.takto_portrait_songs)
+            },
+        ) { showPlayer(false) }
+        val playerRoot = screen.root
         binding.root.addView(playerRoot)
         collection = CollectionPresenter(
             binding.libraryScreen, library, playback, playerModel.artwork, lifecycleScope,
@@ -259,6 +275,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showPlayer(show: Boolean) {
+        volumeControlStream = if (show) android.media.AudioManager.STREAM_MUSIC
+            else android.media.AudioManager.USE_DEFAULT_STREAM_TYPE
         configurePlayerBars()
         showingPlayer.value = show
         syncSearchKeyboardMode()

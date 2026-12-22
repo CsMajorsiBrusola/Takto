@@ -1,0 +1,4 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="28dp" android:height="28dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="@color/takto_portrait_primary" android:fillType="evenOdd" android:pathData="M3,5H5Q6,5 6,6V18Q6,19 5,19H3Q2,19 2,18V6Q2,5 3,5ZM13,5.4Q14,4.8 14,6V18Q14,19.2 13,18.6L6.4,12.8Q5.5,12 6.4,11.2ZM21,5.4Q22,4.8 22,6V18Q22,19.2 21,18.6L14.4,12.8Q13.5,12 14.4,11.2Z" />
+</vector>

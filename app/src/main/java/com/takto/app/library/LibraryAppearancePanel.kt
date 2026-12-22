@@ -7,6 +7,9 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.SeekBar
+import android.widget.Button
+import androidx.appcompat.app.AlertDialog
+import com.takto.app.PlayerStyle
 import androidx.core.view.updateLayoutParams
 import com.takto.app.R
 import com.takto.app.databinding.LibraryAppearanceBinding
@@ -31,6 +34,19 @@ internal class LibraryAppearancePanel(
     val previewSurface: View get() = binding.previewSurface
 
     init {
+        val playerStyle = PlayerStyle(context)
+        binding.controlGroup.addView(Button(context).apply {
+            setText(R.string.now_style)
+            isAllCaps = false
+            setOnClickListener {
+                val titles = arrayOf(context.getText(R.string.now_classic), context.getText(R.string.now_immersive))
+                AlertDialog.Builder(context).setTitle(R.string.now_style)
+                    .setSingleChoiceItems(titles, if (playerStyle.immersive) 1 else 0) { dialog, index ->
+                        playerStyle.immersive = index == 1
+                        dialog.dismiss()
+                    }.setNegativeButton(android.R.string.cancel, null).show()
+            }
+        })
         val config = context.resources.configuration
         val landscape = config.orientation == Configuration.ORIENTATION_LANDSCAPE
         if (config.screenWidthDp >= 600) {

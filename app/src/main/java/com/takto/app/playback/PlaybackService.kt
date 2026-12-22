@@ -5,6 +5,9 @@ import android.content.ContentResolver
 import android.content.Intent
 import android.os.Bundle
 import android.os.Process
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.provider.MediaStore
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -37,6 +40,26 @@ class PlaybackService : MediaSessionService() {
     private lateinit var persistence: PlaybackSessionCoordinator
     private lateinit var listeningHistory: ListeningHistoryRecorder
     private val listeningScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var queueVersion = 0L
+    private val timerHandler = Handler(Looper.getMainLooper())
+    private val expireTimer = Runnable { checkSleepTimer() }
+    private val sleepTimer = SleepTimerDeadline(SystemClock::elapsedRealtime)
+
+    private fun checkSleepTimer() {
+        if (sleepTimer.hasExpired()) {
+            setSleepTimer(0)
+            player.pause()
+        }
+    }
+
+    private fun setSleepTimer(minutes: Int) {
+        timerHandler.removeCallbacks(expireTimer)
+        sleepTimer.set(minutes)
+        if (minutes > 0) timerHandler.postDelayed(expireTimer, minutes * 60_000L)
+        session.broadcastCustomCommand(SLEEP_UPDATE, sleepResult())
+    }
+
+    private fun sleepResult() = Bundle().apply { putLong(SLEEP_DEADLINE, sleepTimer.deadline) }
 
     override fun onCreate() {
         super.onCreate()
@@ -76,11 +99,29 @@ class PlaybackService : MediaSessionService() {
             .setSessionActivity(openApp)
             .setCallback(LocalMediaCallback())
             .build()
+        player.addListener(object : Player.Listener {
+            override fun onEvents(player: Player, events: Player.Events) {
+                checkSleepTimer()
+                if (events.containsAny(Player.EVENT_TIMELINE_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION,
+                        Player.EVENT_REPEAT_MODE_CHANGED, Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED)) {
+                    queueVersion++
+                    publishQueueDetails()
+                }
+            }
+        })
+    }
+
+    private fun publishQueueDetails() {
+        session.setSessionExtras(Bundle().apply {
+            putLong(QUEUE_VERSION, queueVersion)
+            putString(SOURCE_KEY, persistence.queueSource)
+        })
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession = session
 
     override fun onDestroy() {
+        timerHandler.removeCallbacks(expireTimer)
         listeningHistory.close()
         listeningScope.cancel()
         persistence.close()
@@ -98,7 +139,8 @@ class PlaybackService : MediaSessionService() {
             val result = MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
             if (controller.uid == Process.myUid()) {
                 result.setAvailableSessionCommands(MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS
-                    .buildUpon().add(QUEUE_COMMAND).add(SOURCE_COMMAND).add(RESTORE_COMMAND).build())
+                    .buildUpon().add(QUEUE_COMMAND).add(SOURCE_COMMAND).add(RESTORE_COMMAND)
+                    .add(SLEEP_COMMAND).add(SLEEP_UPDATE).add(REMOVE_QUEUE_COMMAND).add(MOVE_QUEUE_COMMAND).build())
             }
             return Futures.immediateFuture(result.build())
         }
@@ -119,8 +161,80 @@ class PlaybackService : MediaSessionService() {
             args: Bundle,
         ): ListenableFuture<SessionResult> {
             if (controller.uid == Process.myUid()) {
+                if (customCommand == SLEEP_COMMAND) {
+                    checkSleepTimer()
+                    if (args.containsKey(SLEEP_MINUTES)) {
+                        val minutes = args.getInt(SLEEP_MINUTES)
+                        if (minutes !in 0..60) {
+                            return Futures.immediateFuture(SessionResult(SessionError.ERROR_BAD_VALUE))
+                        }
+                        setSleepTimer(minutes)
+                    }
+                    return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS, sleepResult()))
+                }
+                if (customCommand == REMOVE_QUEUE_COMMAND || customCommand == MOVE_QUEUE_COMMAND) {
+                    if (args.getLong(QUEUE_VERSION, -1L) != queueVersion) {
+                        return Futures.immediateFuture(SessionResult(SessionError.ERROR_BAD_VALUE))
+                    }
+                    val index = args.getInt(QUEUE_INDEX, C.INDEX_UNSET)
+                    val mediaIds = args.getStringArrayList(QUEUE_IDS)
+                    val current = player.currentMediaItemIndex
+                    val timeline = player.currentTimeline
+                    val nextMode = if (player.repeatMode == Player.REPEAT_MODE_ALL) Player.REPEAT_MODE_ALL
+                        else Player.REPEAT_MODE_OFF
+                    val allowed = canRemoveQueueEntry(index, current, args.getInt(QUEUE_CURRENT, C.INDEX_UNSET),
+                        mediaIds, player.mediaItemCount, { player.getMediaItemAt(it).mediaId }) {
+                        timeline.getNextWindowIndex(it, nextMode, player.shuffleModeEnabled)
+                    }
+                    if (!allowed) {
+                        return Futures.immediateFuture(SessionResult(SessionError.ERROR_BAD_VALUE))
+                    }
+                    if (customCommand == MOVE_QUEUE_COMMAND) {
+                        val target = args.getInt(QUEUE_TARGET, C.INDEX_UNSET)
+                        val shuffled = player.shuffleModeEnabled
+                        val order = buildList {
+                            var entry = timeline.getFirstWindowIndex(shuffled)
+                            while (entry != C.INDEX_UNSET) {
+                                add(entry)
+                                entry = timeline.getNextWindowIndex(entry, Player.REPEAT_MODE_OFF, shuffled)
+                            }
+                        }
+                        val currentPosition = order.indexOf(current)
+                        val upcoming = order.drop(currentPosition + 1) +
+                            if (nextMode == Player.REPEAT_MODE_ALL) order.take(currentPosition) else emptyList()
+                        val reordered = reorderQueueOccurrences(order, upcoming, index, target)
+                            ?: return Futures.immediateFuture(SessionResult(SessionError.ERROR_BAD_VALUE))
+                        queueVersion++
+                        when {
+                            shuffled -> player.setShuffleOrder(
+                                ShuffleOrder.DefaultShuffleOrder(reordered.toIntArray(), System.nanoTime()),
+                            )
+                            index > current && target > current || index < current && target < current ->
+                                player.moveMediaItem(index, target)
+                            else -> {
+                                // Repeat All can span the end of the physical timeline.
+                                val liveOrder = order.toMutableList()
+                                reordered.forEachIndexed { position, occurrence ->
+                                    val from = liveOrder.indexOf(occurrence)
+                                    if (from != position) {
+                                        player.moveMediaItem(from, position)
+                                        liveOrder.add(position, liveOrder.removeAt(from))
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        queueVersion++
+                        player.removeMediaItem(index)
+                    }
+                    publishQueueDetails()
+                    return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                }
                 when (customCommand) {
-                    SOURCE_COMMAND -> persistence.setSource(args.getString(SOURCE_KEY))
+                    SOURCE_COMMAND -> {
+                        persistence.setSource(args.getString(SOURCE_KEY))
+                        publishQueueDetails()
+                    }
                     RESTORE_COMMAND -> persistence.restore()
                     else -> Unit
                 }
@@ -185,5 +299,16 @@ class PlaybackService : MediaSessionService() {
         internal val QUEUE_COMMAND = SessionCommand("com.takto.app.INSERT_TRACK", Bundle.EMPTY)
         internal const val QUEUE_ITEM = "item"
         internal const val QUEUE_PLAY_NEXT = "play_next"
+        internal val REMOVE_QUEUE_COMMAND = SessionCommand("com.takto.app.REMOVE_QUEUED_ENTRY", Bundle.EMPTY)
+        internal val MOVE_QUEUE_COMMAND = SessionCommand("com.takto.app.MOVE_QUEUED_ENTRY", Bundle.EMPTY)
+        internal const val QUEUE_VERSION = "queue_version"
+        internal const val QUEUE_TARGET = "target"
+        internal const val QUEUE_INDEX = "index"
+        internal const val QUEUE_CURRENT = "current"
+        internal const val QUEUE_IDS = "ids"
+        internal val SLEEP_COMMAND = SessionCommand("com.takto.app.SLEEP_TIMER", Bundle.EMPTY)
+        internal val SLEEP_UPDATE = SessionCommand("com.takto.app.SLEEP_TIMER_UPDATED", Bundle.EMPTY)
+        internal const val SLEEP_MINUTES = "minutes"
+        internal const val SLEEP_DEADLINE = "deadline"
     }
 }

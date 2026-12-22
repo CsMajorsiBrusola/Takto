@@ -7,6 +7,7 @@ import android.content.res.Configuration
 import android.graphics.Rect
 import android.net.Uri
 import android.os.SystemClock
+import android.text.Layout
 import android.util.Log
 import android.view.ContextThemeWrapper
 import android.view.KeyEvent
@@ -57,6 +58,7 @@ import org.junit.rules.TestRule
 import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
 import kotlin.math.abs
+import kotlin.math.ceil
 
 class TrackRailIntegrationTest {
     @get:Rule val flowLibraryView: TestRule = FlowLibraryViewRule()
@@ -533,14 +535,38 @@ class TrackRailIntegrationTest {
                         assertTrue(binding.duration.text.isNotEmpty())
                     }
                     openRowMenu(scenario, targetPosition)
-                    for (item in listOf(R.id.song_action_like, R.id.song_action_playlist, R.id.song_action_info,
-                        R.id.song_action_next, R.id.song_action_queue)) {
+                    val actionOrder = listOf(
+                        R.id.song_action_album, R.id.song_action_artist, R.id.song_action_like,
+                        R.id.song_action_playlist, R.id.song_action_next, R.id.song_action_queue, R.id.song_action_info,
+                    )
+                    onView(withId(R.id.song_action_like)).check { view, missing ->
+                        if (missing != null) throw missing
+                        val groups = (view.parent as ViewGroup).parent as ViewGroup
+                        val rows = (0 until groups.childCount).flatMap { groupIndex ->
+                            val group = groups.getChildAt(groupIndex) as ViewGroup
+                            (0 until group.childCount).map { group.getChildAt(it) as TextView }
+                        }
+                        assertEquals(actionOrder, rows.map { it.id })
+                        val contentWidth = rows.maxOf { row ->
+                            ceil(Layout.getDesiredWidth(row.text, row.paint).toDouble()).toInt() +
+                                row.compoundPaddingStart + row.compoundPaddingEnd
+                        }
+                        assertEquals(groups.paddingStart, groups.paddingEnd)
+                        assertTrue(groups.width <= contentWidth + groups.paddingStart + groups.paddingEnd + 2)
+                        assertTrue(rows.all { it.compoundDrawablesRelative[0] != null })
+                    }
+                    for (item in actionOrder) {
                         onView(withId(item)).perform(scrollTo()).check(matches(isDisplayed()))
                     }
+                    val selectedUri = playlistOrder[targetPosition].toString()
+                    val currentBeforeMenuAction = player.playback.state.value.mediaId
                     onView(withId(R.id.song_action_like)).perform(activateAction)
+                    await("the selected song was liked") { selectedUri in model.state.value.likedSongUris }
+                    assertEquals(currentBeforeMenuAction, player.playback.state.value.mediaId)
                     openRowMenu(scenario, targetPosition)
                     onView(withId(R.id.song_action_like)).check(matches(withText(R.string.song_action_unlike)))
                         .perform(activateAction)
+                    await("the selected song was unliked") { selectedUri !in model.state.value.likedSongUris }
                     openRowMenu(scenario, targetPosition)
                     onView(withId(R.id.song_action_playlist)).perform(activateAction)
                     onView(withText(destination.name)).inRoot(isDialog()).perform(selectPlaylist)

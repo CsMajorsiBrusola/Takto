@@ -2,7 +2,7 @@ package com.takto.app
 
 import android.animation.ValueAnimator
 import android.content.res.ColorStateList
-import android.graphics.Bitmap
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.media.MediaExtractor
@@ -11,7 +11,6 @@ import android.os.Build
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.TypefaceSpan
-import android.util.LruCache
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -20,11 +19,11 @@ import android.widget.LinearLayout
 import android.widget.PopupWindow
 import android.widget.SeekBar
 import android.widget.TextView
-import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import androidx.core.net.toUri
 import androidx.core.view.isVisible
+import androidx.constraintlayout.widget.ConstraintSet
 import androidx.lifecycle.findViewTreeLifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.Player
@@ -32,6 +31,11 @@ import com.takto.app.databinding.ScreenPlayerBinding
 import com.takto.app.playback.LocalArtwork
 import com.takto.app.playback.PlaybackConnection
 import com.takto.app.playback.PlaybackState
+import com.takto.app.library.ArtworkPaletteCache
+import com.takto.app.library.ArtworkPalette
+import com.takto.app.library.Track
+import com.takto.app.library.LibraryAppearancePreferences
+import com.takto.app.library.LibraryBackgroundStyle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -47,12 +51,24 @@ internal class PortraitPlayer(
     private val binding: ScreenPlayerBinding,
     private val playback: PlaybackConnection,
     private val artwork: LocalArtwork,
+    private val liked: (String) -> Boolean = { false },
+    private val toggleLike: (String) -> Unit = {},
+    private val songActions: (String) -> List<NowPlayingAction> = { emptyList() },
+    private val paletteCache: ArtworkPaletteCache = ArtworkPaletteCache(),
+    private val indexedTrack: (String) -> Track? = { null },
+    private val queueSourceName: (String?, String?) -> String = { _, album -> album.orEmpty() },
     close: () -> Unit,
 ) : PlayerPresenter {
     private data class ArtworkRequest(val mediaId: String, val width: Int)
     private data class SeekGesture(val mediaId: String, val durationMs: Long)
 
     private val context = binding.root.context
+    private val style = PlayerStyle(context)
+    private val appearance = LibraryAppearancePreferences(context)
+    private val landscape = context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+    private var immersive = false
+    private val panels = NowPlayingPanels(context, playback, artwork, paletteCache, queueSourceName) { binding.root.findViewTreeLifecycleOwner()?.lifecycleScope }
+    private val audio = NowPlayingAudio(context, binding.audioOutput, binding.outputName, binding.mediaVolume)
     private val artworkRequest = MutableStateFlow<ArtworkRequest?>(null)
     private val rateFormat = NumberFormat.getNumberInstance().apply { maximumFractionDigits = 3 }
     private val primary = ContextCompat.getColor(context, R.color.takto_portrait_primary)
@@ -60,8 +76,12 @@ internal class PortraitPlayer(
     private val graphite = ContextCompat.getColor(context, R.color.player_graphite)
     private val champagne = ContextCompat.getColor(context, R.color.player_champagne)
     private val carbon = ContextCompat.getColor(context, R.color.takto_portrait_surface)
-    private val artworkColors = LruCache<String, Int>(64)
     private val gradient = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(carbon, carbon))
+    private val backdrop = NowPlayingBackdrop(gradient, landscape)
+    private val classicConstraints = ConstraintSet()
+    private var styleApplied = false
+    private var landscapeGuide = View.NO_ID
+    private var backgroundStyle = LibraryBackgroundStyle.CARBON
     private var gradientColor = carbon
     private var gradientTarget = carbon
     private var gradientAnimation: ValueAnimator? = null
@@ -92,12 +112,12 @@ internal class PortraitPlayer(
             repeat.setOnClickListener { playback.cycleRepeat() }
             playerOptions.setOnClickListener { showOptions() }
             audioInfo.setOnClickListener { showAudioDetails() }
-            cassetteHint.setOnClickListener { unavailable(R.string.takto_portrait_cassette_unavailable) }
-            listOf(lyrics, queue).forEach { view ->
-                view.setOnClickListener {
-                    Toast.makeText(context, view.contentDescription, Toast.LENGTH_SHORT).show()
-                }
-            }
+            immersiveQuality.setOnClickListener { showAudioDetails() }
+            queue.setOnClickListener { panels.queue() }
+            lyrics.setOnClickListener { panels.lyrics() }
+            taktoPortraitAlbum.ellipsize = android.text.TextUtils.TruncateAt.MARQUEE
+            taktoPortraitAlbum.isSingleLine = true
+            taktoPortraitAlbum.isSelected = true
             seekBar.setOnSeekBarChangeListener(seekListener)
             seekBar.onSeekTouchReset = {
                 seekGesture = null
@@ -106,6 +126,9 @@ internal class PortraitPlayer(
 
             root.addOnLayoutChangeListener(resize)
             playerContent.addOnLayoutChangeListener(resize)
+            if (landscape) configureLandscape()
+            classicConstraints.clone(playerContent)
+            applyStyle()
         }
     }
 
@@ -113,13 +136,19 @@ internal class PortraitPlayer(
         if (disposed) return
         visible = show
         binding.root.isVisible = show
-        if (show) resizeArtwork() else clearTransientState()
+        audio.setActive(show && active)
+        if (show) {
+            applyStyle()
+            animateBackground(state.mediaId?.let { paletteCache.cached("home:$it")?.palette }, force = true)
+            resizeArtwork()
+        } else clearTransientState()
         updateArtworkRequest()
     }
 
     override fun setActive(active: Boolean) {
         if (disposed) return
         this.active = active
+        audio.setActive(active && visible)
         if (active) renderProgress() else clearTransientState()
         updateArtworkRequest()
     }
@@ -133,11 +162,14 @@ internal class PortraitPlayer(
             trackArtist.restart()
             popup?.dismiss()
             sourceMime = null
-            albumArtwork.setImageDrawable(null)
-            albumArtwork.isVisible = false
-            artworkFallback.isVisible = true
-            val cachedColor = update.mediaId?.let(artworkColors::get)
-            if (cachedColor != null || update.mediaId == null) animateBackground(cachedColor ?: carbon)
+            if (update.mediaId == null) {
+                backdrop.setArtwork(null)
+                albumArtwork.setImageDrawable(null)
+                albumArtwork.isVisible = false
+                artworkFallback.isVisible = true
+            }
+            val cached = update.mediaId?.let { paletteCache.cached("home:$it") }
+            if ((!immersive && cached != null) || update.mediaId == null) animateBackground(cached?.palette)
         }
         state = update
         val album = update.albumTitle?.trim()?.takeUnless {
@@ -167,10 +199,7 @@ internal class PortraitPlayer(
                 "player id=${update.mediaId} displayedTitle=${trackTitle.text} displayedArtist=${trackArtist.text}"
             }
         }
-        if (trackChanged || update.audioMimeType != previous.audioMimeType ||
-            update.sampleRate != previous.sampleRate || audioInfo.text.isEmpty()) {
-            renderAudioSummary()
-        }
+        renderAudioSummary()
         val error = when {
             update.hasPlaybackError -> R.string.playback_error
             update.connectionFailed -> R.string.playback_connection_error
@@ -180,9 +209,9 @@ internal class PortraitPlayer(
         if (error != null) playerStatus.setText(error)
 
         playPause.isEnabled = hasTrack && update.isConnected
-        playPause.setImageResource(
-            if (update.willPlay) R.drawable.takto_portrait_pause_icon else R.drawable.takto_portrait_play_icon
-        )
+        playPause.setImageResource(if (immersive) {
+            if (update.willPlay) R.drawable.immersive_pause else R.drawable.immersive_play
+        } else if (update.willPlay) R.drawable.takto_portrait_pause_icon else R.drawable.takto_portrait_play_icon)
         playPause.contentDescription = context.getString(if (update.willPlay) R.string.pause else R.string.play)
         previousTrack.setControlState(update.canSkipPrevious)
         nextTrack.setControlState(update.canSkipNext)
@@ -227,11 +256,7 @@ internal class PortraitPlayer(
             if (request == null) return@collectLatest
             val uri = request.mediaId.toUri()
             val bitmap = artwork.load(uri, request.width)
-            val color = bitmap?.let {
-                artworkColors.get(request.mediaId) ?: withContext(Dispatchers.Default) {
-                    runCatching { artworkColor(it) }.getOrDefault(carbon)
-                }.also { extracted -> artworkColors.put(request.mediaId, extracted) }
-            } ?: carbon
+            val palette = bitmap?.let { paletteCache.palette(it, "home:${request.mediaId}") }
             val mime = withContext(Dispatchers.IO) {
                 runCatching { context.contentResolver.getType(uri) }.getOrNull()
             }
@@ -239,9 +264,10 @@ internal class PortraitPlayer(
                 state.mediaId == request.mediaId && playback.state.value.mediaId == request.mediaId
             ) {
                 binding.albumArtwork.setImageBitmap(bitmap)
+                backdrop.setArtwork(bitmap)
                 binding.albumArtwork.isVisible = bitmap != null
                 binding.artworkFallback.isVisible = bitmap == null
-                animateBackground(color)
+                animateBackground(palette)
                 sourceMime = mime
                 renderAudioSummary()
             }
@@ -260,7 +286,7 @@ internal class PortraitPlayer(
             seekBar.setOnSeekBarChangeListener(null)
             seekBar.onSeekTouchReset = null
             listOf(closePlayer, playPause, previousTrack, nextTrack, shuffle, repeat,
-                playerOptions, cassetteHint, audioInfo, lyrics, queue).forEach { it.setOnClickListener(null) }
+                playerOptions, audioInfo, immersiveQuality, lyrics, queue).forEach { it.setOnClickListener(null) }
             albumArtwork.setImageDrawable(null)
         }
     }
@@ -310,21 +336,78 @@ internal class PortraitPlayer(
 
     private fun resizeArtwork() = with(binding) {
         if (disposed || !visible || root.width <= 0 || root.height <= 0) return@with
-        val contentWidth = (root.width - root.paddingLeft - root.paddingRight).coerceAtLeast(1)
+        val safeWidth = (root.width - root.paddingLeft - root.paddingRight).coerceAtLeast(1)
+        val contentWidth = if (landscape || immersive) safeWidth else minOf(safeWidth, dp(650))
         val contentHeight = root.height - root.paddingTop - root.paddingBottom
         val contentParams = playerContent.layoutParams
         if (contentParams.width != contentWidth) {
             contentParams.width = contentWidth
             playerContent.layoutParams = contentParams
         }
+        if (immersive) {
+            backdrop.setHeaderBottom(root.paddingTop + taktoPortraitHeader.measuredHeight + dp(12))
+            val availableHeight = contentHeight.coerceAtLeast(1)
+            val compact = landscape && availableHeight < dp(350)
+            val transportHeight = dp(if (compact) 52 else 64)
+            val buttonSize = dp(if (compact) 42 else 48)
+            if (playPause.layoutParams.height != transportHeight) {
+                playPause.layoutParams = playPause.layoutParams.apply { height = transportHeight }
+                previousTrack.layoutParams = previousTrack.layoutParams.apply { height = transportHeight }
+                nextTrack.layoutParams = nextTrack.layoutParams.apply { height = transportHeight }
+                for (button in listOf(lyrics, audioOutput, queue)) {
+                    button.layoutParams = button.layoutParams.apply { height = buttonSize }
+                }
+            }
+            if (landscape) {
+                // The metadata and heart begin below the upper-right overflow hit target.
+                taktoPortraitTrack.setTopMargin(dp(if (compact) 48 else 52))
+                taktoPortraitFooter.setTopMargin(dp(if (compact) 0 else 5))
+                trackTitle.textSize = if (compact) 20f else 22f
+                setPlayerControlHeight(seekBar, dp(if (compact) 41 else 48))
+                setPlayerControlHeight(mediaVolume, dp(if (compact) 34 else 40))
+                elapsedTime.setTopMargin(dp(if (compact) 29 else 35))
+                if (taktoPortraitFooter.minimumHeight != buttonSize) taktoPortraitFooter.minimumHeight = buttonSize
+            } else {
+                val status = if (playerStatus.isVisible) playerStatus.measuredHeight else 0
+                val controls = taktoPortraitTrack.measuredHeight + status + dp(46) +
+                    elapsedTime.measuredHeight + transportHeight + volumeRow.measuredHeight +
+                    buttonSize + outputName.measuredHeight + dp(28)
+                val hero = (availableHeight - controls - taktoPortraitHeader.measuredHeight)
+                    .coerceAtLeast(dp(32))
+                val params = artworkFrame.layoutParams
+                if (params.width != contentWidth || params.height != hero) {
+                    params.width = contentWidth
+                    params.height = hero
+                    artworkFrame.layoutParams = params
+                }
+                backdrop.setPortraitArtworkBottom(root.paddingTop + taktoPortraitHeader.measuredHeight +
+                    hero + taktoPortraitTrack.measuredHeight / 2)
+            }
+            updateArtworkRequest()
+            return@with
+        }
+        if (landscape) {
+            val side = minOf((contentWidth * .43f).roundToInt(), (contentHeight - dp(56)).coerceAtLeast(dp(80)))
+            val params = artworkFrame.layoutParams
+            val width = if (immersive) (contentWidth * .49f).roundToInt() else side
+            val height = if (immersive) (contentHeight - dp(48)).coerceAtLeast(side) else side
+            if (params.width != width || params.height != height) {
+                params.width = width
+                params.height = height
+                artworkFrame.layoutParams = params
+            }
+            updateArtworkRequest()
+            return@with
+        }
         val availableWidth = (contentWidth - dp(48)).coerceAtLeast(1)
         val statusHeight = if (playerStatus.isVisible) playerStatus.measuredHeight else 0
         val fixedHeight = taktoPortraitHeader.measuredHeight + taktoPortraitTrack.measuredHeight +
             statusHeight + maxOf(elapsedTime.measuredHeight, totalTime.measuredHeight) +
-            taktoPortraitTransport.measuredHeight + taktoPortraitFooter.measuredHeight + dp(18)
+            taktoPortraitTransport.measuredHeight + taktoPortraitFooter.measuredHeight +
+            (if (immersive) mediaVolume.measuredHeight + outputName.measuredHeight else 0) + dp(18)
         // Reserve the visible seek line and minimum gaps before sizing the square cover.
         val budget = contentHeight - fixedHeight
-        val minimumTransportSpace = dp(32)
+        val minimumTransportSpace = dp(if (immersive) 16 else 32)
         val minimumGaps = dp(12) + dp(16) + dp(3) + dp(35) + minimumTransportSpace
         val side = (budget - minimumGaps).coerceIn(minOf(dp(72), availableWidth), availableWidth)
         val surplus = (budget - side - minimumGaps).coerceAtLeast(0)
@@ -347,12 +430,130 @@ internal class PortraitPlayer(
         previousTrack.setHorizontalMargins(gap, gap)
         nextTrack.setHorizontalMargins(gap, gap)
         val artParams = artworkFrame.layoutParams
-        if (artParams.width != side || artParams.height != side) {
-            artParams.width = side
+        val artWidth = if (immersive) contentWidth else side
+        if (artParams.width != artWidth || artParams.height != side) {
+            artParams.width = artWidth
             artParams.height = side
             artworkFrame.layoutParams = artParams
         }
         updateArtworkRequest()
+    }
+
+    private fun setPlayerControlHeight(view: View, height: Int) {
+        val params = view.layoutParams
+        if (params.height != height) {
+            params.height = height
+            view.layoutParams = params
+        }
+    }
+
+    private fun configureLandscape() = with(binding) {
+        val guide = androidx.constraintlayout.widget.Guideline(context).apply {
+            id = View.generateViewId()
+            layoutParams = androidx.constraintlayout.widget.ConstraintLayout.LayoutParams(0, 0).apply {
+                orientation = androidx.constraintlayout.widget.ConstraintLayout.LayoutParams.VERTICAL
+                guidePercent = .49f
+            }
+        }
+        playerContent.addView(guide)
+        landscapeGuide = guide.id
+        ConstraintSet().apply {
+            clone(playerContent)
+            connect(R.id.artwork_frame, ConstraintSet.START, ConstraintSet.PARENT_ID, ConstraintSet.START)
+            connect(R.id.artwork_frame, ConstraintSet.END, guide.id, ConstraintSet.START)
+            connect(R.id.takto_portrait_track, ConstraintSet.START, guide.id, ConstraintSet.END, dp(12))
+            connect(R.id.takto_portrait_track, ConstraintSet.TOP, R.id.takto_portrait_header, ConstraintSet.BOTTOM, dp(6))
+            for (id in listOf(R.id.takto_portrait_transport, R.id.takto_portrait_footer)) {
+                connect(id, ConstraintSet.START, guide.id, ConstraintSet.END, dp(8))
+                connect(id, ConstraintSet.END, ConstraintSet.PARENT_ID, ConstraintSet.END, dp(8))
+                setMargin(id, ConstraintSet.TOP, dp(4))
+            }
+            setMargin(R.id.artwork_frame, ConstraintSet.TOP, dp(2))
+            applyTo(playerContent)
+        }
+    }
+
+    private fun applyStyle() = with(binding) {
+        val selected = style.immersive
+        if (styleApplied && immersive == selected) return@with
+        styleApplied = true
+        immersive = selected
+        classicConstraints.applyTo(playerContent)
+        root.background = if (immersive) backdrop else gradient
+        shuffle.isVisible = !immersive
+        repeat.isVisible = !immersive
+        immersiveQuality.isVisible = immersive
+        volumeRow.isVisible = immersive
+        outputName.isVisible = immersive
+        spaceBeforeAudioOutput.isVisible = true
+        spaceBeforeQueue.isVisible = true
+        taktoPortraitFooter.gravity = Gravity.CENTER_VERTICAL
+        artworkFrame.alpha = if (immersive) 0f else 1f
+        artworkFrame.clipToOutline = !immersive
+        artworkFrame.elevation = if (immersive) 0f else dp(2).toFloat()
+        artworkFrame.background = if (immersive) null else
+            ContextCompat.getDrawable(context, R.drawable.takto_portrait_artwork)
+        artworkFrame.isVisible = !immersive || !landscape
+        trackTitle.textSize = if (immersive) 22f else 25f
+        trackTitle.setTypeface(trackTitle.typeface, if (immersive) android.graphics.Typeface.NORMAL
+            else android.graphics.Typeface.BOLD)
+        val ripple = android.graphics.drawable.RippleDrawable(
+            ColorStateList.valueOf(ColorUtils.setAlphaComponent(primary, 45)), null,
+            android.graphics.drawable.ColorDrawable(Color.WHITE),
+        )
+        playPause.background = if (immersive) ripple else ContextCompat.getDrawable(context, R.drawable.takto_portrait_play)
+        playPause.imageTintList = ColorStateList.valueOf(if (immersive) primary else carbon)
+        playPause.scaleType = if (immersive) android.widget.ImageView.ScaleType.CENTER_INSIDE
+            else android.widget.ImageView.ScaleType.FIT_CENTER
+        playPause.setPadding(dp(if (immersive) 6 else 19), dp(if (immersive) 6 else 19),
+            dp(if (immersive) 6 else 19), dp(if (immersive) 6 else 19))
+        previousTrack.setImageResource(if (immersive) R.drawable.immersive_previous else R.drawable.takto_portrait_previous)
+        nextTrack.setImageResource(if (immersive) R.drawable.immersive_next else R.drawable.takto_portrait_next)
+        if (immersive) {
+            for (button in listOf(previousTrack, playPause, nextTrack)) {
+                button.layoutParams = LinearLayout.LayoutParams(0, dp(64), 1f)
+            }
+            taktoPortraitTransport.setHorizontalMargins(dp(24), dp(24))
+            artworkFrame.setTopMargin(0)
+            taktoPortraitTrack.setTopMargin(dp(4))
+            seekBar.setTopMargin(0)
+            elapsedTime.setTopMargin(dp(35))
+            taktoPortraitTransport.setTopMargin(dp(6))
+            taktoPortraitFooter.setTopMargin(dp(4))
+            ConstraintSet().apply {
+                clone(playerContent)
+                connect(R.id.takto_portrait_footer, ConstraintSet.START, R.id.seek_bar, ConstraintSet.START)
+                connect(R.id.takto_portrait_footer, ConstraintSet.END, R.id.seek_bar, ConstraintSet.END)
+                if (landscape) {
+                    clear(R.id.takto_portrait_header, ConstraintSet.TOP)
+                    connect(R.id.takto_portrait_header, ConstraintSet.BOTTOM, ConstraintSet.PARENT_ID, ConstraintSet.BOTTOM, dp(16))
+                    connect(R.id.takto_portrait_header, ConstraintSet.END, landscapeGuide, ConstraintSet.START, dp(16))
+                    connect(R.id.takto_portrait_header, ConstraintSet.START, ConstraintSet.PARENT_ID, ConstraintSet.START, dp(20))
+                    connect(R.id.close_player, ConstraintSet.TOP, ConstraintSet.PARENT_ID, ConstraintSet.TOP)
+                    clear(R.id.close_player, ConstraintSet.BOTTOM)
+                    clear(R.id.player_options, ConstraintSet.BOTTOM)
+                    connect(R.id.takto_portrait_track, ConstraintSet.TOP, ConstraintSet.PARENT_ID, ConstraintSet.TOP, dp(40))
+                    connect(R.id.takto_portrait_transport, ConstraintSet.START, R.id.seek_bar, ConstraintSet.START)
+                    connect(R.id.takto_portrait_transport, ConstraintSet.END, R.id.seek_bar, ConstraintSet.END)
+                }
+                applyTo(playerContent)
+            }
+            taktoPortraitHeader.gravity = if (landscape) Gravity.START or Gravity.CENTER_VERTICAL else Gravity.CENTER
+            taktoPortraitHeading.gravity = if (landscape) Gravity.START else Gravity.CENTER
+            taktoPortraitAlbum.gravity = if (landscape) Gravity.START else Gravity.CENTER
+        } else {
+            previousTrack.layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
+            nextTrack.layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
+            playPause.layoutParams = LinearLayout.LayoutParams(dp(66), dp(66))
+            setPlayerControlHeight(seekBar, dp(48))
+            setPlayerControlHeight(mediaVolume, dp(40))
+            for (button in listOf(lyrics, audioOutput, queue)) setPlayerControlHeight(button, dp(48))
+            taktoPortraitFooter.minimumHeight = dp(48)
+            taktoPortraitHeader.gravity = Gravity.CENTER
+            taktoPortraitHeading.gravity = Gravity.CENTER
+            taktoPortraitAlbum.gravity = Gravity.CENTER
+        }
+        renderAudioSummary()
     }
 
     private fun View.setHorizontalMargins(start: Int, end: Int) {
@@ -371,7 +572,10 @@ internal class PortraitPlayer(
     }
 
     private fun updateArtworkRequest() {
-        val side = binding.artworkFrame.layoutParams.width
+        val side = if (immersive) {
+            if (landscape) maxOf(binding.root.height, (binding.root.width * .58f).roundToInt())
+            else binding.root.width
+        } else binding.artworkFrame.layoutParams.width
         artworkRequest.value = state.mediaId?.takeIf { visible && active && !disposed && side > 0 }
             ?.let { ArtworkRequest(it, side) }
     }
@@ -404,6 +608,7 @@ internal class PortraitPlayer(
 
     private fun audioFormat(): String? {
         val mime = state.audioMimeType ?: sourceMime
+        state.mediaId?.let(indexedTrack)?.audioFormat?.takeIf { it.isNotBlank() }?.let { return it }
         if (sourceMime in listOf("audio/wav", "audio/x-wav", "audio/wave", "audio/vnd.wave") ||
             mime in listOf("audio/wav", "audio/x-wav", "audio/wave", "audio/vnd.wave")) return "WAV"
         return when (mime) {
@@ -425,9 +630,20 @@ internal class PortraitPlayer(
 
     private fun renderAudioSummary() {
         val format = audioFormat()
-        val rate = state.sampleRate?.let(::sampleRateText)
-        val text = listOfNotNull(format, rate).joinToString("  ")
-        binding.audioInfo.text = SpannableString(text).apply {
+        val indexed = state.mediaId?.let(indexedTrack)
+        val rate = (state.sampleRate ?: indexed?.sampleRateHz)?.let(::sampleRateText)
+        val depth = (state.bitDepth ?: indexed?.bitDepth)?.let { context.getString(R.string.audio_bit_depth, it) }
+        val text = listOfNotNull(format, depth, rate).joinToString(" · ")
+        if (binding.immersiveQuality.text.toString() != text) binding.immersiveQuality.text = text
+        if (immersive) {
+            val lossless = if (format == "FLAC" || format == "ALAC" || format == "WAV" || format == "PCM") {
+                context.getString(R.string.now_lossless)
+            } else ""
+            if (binding.audioInfo.text.toString() != lossless) binding.audioInfo.text = lossless
+            return
+        }
+        val summary = text.ifEmpty { if (state.mediaId != null) context.getString(R.string.format_unavailable) else "" }
+        if (binding.audioInfo.text.toString() != summary) binding.audioInfo.text = SpannableString(summary).apply {
             if (format != null) {
                 val typeface = if (Build.VERSION.SDK_INT >= 28) {
                     TypefaceSpan(android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, 600, false))
@@ -438,85 +654,69 @@ internal class PortraitPlayer(
             }
         }
         binding.audioInfo.isEnabled = state.mediaId != null
-        if (text.isEmpty() && state.mediaId != null) binding.audioInfo.setText(R.string.format_unavailable)
     }
 
-    private fun artworkColor(bitmap: Bitmap): Int {
-        // Sample a small grid from the decoded artwork once per media URI.
-        var red = 0
-        var green = 0
-        var blue = 0
-        var count = 0
-        for (row in 0 until 12) {
-            for (column in 0 until 12) {
-                val pixel = bitmap.getPixel(
-                    (2 * column + 1) * bitmap.width / 24,
-                    (2 * row + 1) * bitmap.height / 24,
-                )
-                if (Color.alpha(pixel) < 128) continue
-                red += Color.red(pixel)
-                green += Color.green(pixel)
-                blue += Color.blue(pixel)
-                count++
-            }
+    private fun animateBackground(palette: ArtworkPalette?, force: Boolean = false) {
+        val background = appearance.load()
+        backgroundStyle = background.style
+        val hue = when (backgroundStyle) {
+            LibraryBackgroundStyle.CARBON -> null
+            LibraryBackgroundStyle.DOMINANT_COLOR -> palette?.dominant
+            else -> palette?.strong
         }
-        if (count == 0) return carbon
-        val muted = Color.rgb(
-            (red / count).coerceAtMost(188),
-            (green / count).coerceAtMost(188),
-            (blue / count).coerceAtMost(188),
-        )
-        return ColorUtils.blendARGB(carbon, muted, 0.30f)
-    }
-
-    private fun animateBackground(color: Int) {
-        if (gradientTarget == color) return
-        gradientTarget = color
+        val target = if (hue == null) carbon else {
+            val scale = minOf(1f, 110f / maxOf(1, Color.red(hue), Color.green(hue), Color.blue(hue)))
+            val subdued = Color.rgb((Color.red(hue) * scale).roundToInt(), (Color.green(hue) * scale).roundToInt(),
+                (Color.blue(hue) * scale).roundToInt())
+            ColorUtils.blendARGB(carbon, subdued, background.intensity / 100f)
+        }
+        if (!force && gradientTarget == target) return
+        gradientTarget = target
         gradientAnimation?.cancel()
-        gradientAnimation = ValueAnimator.ofArgb(gradientColor, color).apply {
+        gradientAnimation = ValueAnimator.ofArgb(gradientColor, target).apply {
             duration = 300
             addUpdateListener {
                 gradientColor = it.animatedValue as Int
-                gradient.colors = intArrayOf(gradientColor, carbon)
+                drawBackground()
             }
             start()
         }
+    }
+
+    private fun drawBackground() {
+        val solid = backgroundStyle == LibraryBackgroundStyle.DOMINANT_COLOR
+        gradient.colors = intArrayOf(gradientColor, if (solid) gradientColor else carbon)
+        backdrop.invalidateSelf()
     }
 
     private fun clearTransientState() {
         seekGesture = null
         touchSeeking = false
         popup?.dismiss()
+        panels.dismiss()
         gradientAnimation?.cancel()
         gradientColor = gradientTarget
-        gradient.colors = intArrayOf(gradientColor, carbon)
-    }
-
-    private fun unavailable(message: Int) {
-        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+        drawBackground()
     }
 
     private fun showOptions() {
-        val content = popupContent()
-        fun action(label: Int, icon: Int, placeholder: Int) {
-            content.addView(popupText(context.getString(label)).apply {
-                minHeight = dp(48)
-                gravity = Gravity.CENTER_VERTICAL
-                background = ContextCompat.getDrawable(context, R.drawable.takto_portrait_popup_ripple)
-                setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, 0, 0)
-                compoundDrawableTintList = ColorStateList.valueOf(primary)
-                compoundDrawablePadding = dp(12)
-                setOnClickListener {
-                    popup?.dismiss()
-                    unavailable(placeholder)
-                }
+        val id = state.mediaId
+        val actions = id?.let(songActions)?.toMutableList() ?: mutableListOf()
+        if (id != null) {
+            val index = actions.indexOfFirst { it.label == R.string.song_action_playlist }
+            actions.add(if (index >= 0) index else actions.size, NowPlayingAction(
+                if (liked(id)) R.string.now_unlike else R.string.now_like,
+                if (liked(id)) R.drawable.song_action_liked else R.drawable.now_like_outline,
+            ) {
+                toggleLike(id)
             })
         }
-        action(R.string.takto_portrait_add_favorite, R.drawable.ic_player_favorite, R.string.takto_portrait_favorite_unavailable)
-        action(R.string.takto_portrait_sound_settings, R.drawable.ic_player_sound, R.string.takto_portrait_sound_unavailable)
-        showPopup(binding.playerOptions, content, Gravity.END, 224)
+        if (id != null && actions.none { it.label == R.string.song_action_info }) {
+            actions.add(NowPlayingAction(R.string.song_action_info, R.drawable.song_action_info) { showAudioDetails() })
+        }
+        actions.add(NowPlayingAction(R.string.now_sleep, android.R.drawable.ic_menu_recent_history) { panels.sleep() })
+        panels.options(id, state.title, state.artist, actions)
     }
-
     private fun showAudioDetails() {
         val mediaId = state.mediaId ?: return
         val content = popupContent()

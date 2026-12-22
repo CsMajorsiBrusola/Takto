@@ -1,5 +1,5 @@
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="match_parent"
+    android:layout_width="wrap_content"
     android:layout_height="wrap_content"
     android:background="@drawable/playlist_floating_surface"
     android:clipToOutline="true">
@@ -7,37 +7,69 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:divider="@drawable/library_song_menu_divider"
+        android:dividerPadding="12dp"
         android:orientation="vertical"
-        android:padding="8dp">
+        android:padding="8dp"
+        android:showDividers="middle">
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:baselineAligned="false"
-            android:orientation="horizontal">
+            android:orientation="vertical">
 
-            <TextView android:id="@+id/song_action_like" style="@style/SongActionTop"
-                android:drawableTop="@drawable/song_action_like" android:text="@string/song_action_like" />
+            <TextView
+                android:id="@+id/song_action_album"
+                style="@style/SongActionRow"
+                android:text="@string/now_go_to_album" />
 
-            <TextView android:id="@+id/song_action_playlist" style="@style/SongActionTop"
-                android:drawableTop="@drawable/song_action_playlist" android:text="@string/song_action_playlist" />
+            <TextView
+                android:id="@+id/song_action_artist"
+                style="@style/SongActionRow"
+                android:text="@string/now_go_to_artist" />
         </LinearLayout>
 
-        <View
+        <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="1dp"
-            android:layout_marginHorizontal="12dp"
-            android:layout_marginVertical="4dp"
-            android:background="#33B5A484"
-            android:importantForAccessibility="no" />
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
 
-        <TextView android:id="@+id/song_action_next" style="@style/SongActionRow"
-            android:drawableStart="@drawable/song_action_next" android:text="@string/song_action_next" />
+            <TextView
+                android:id="@+id/song_action_like"
+                style="@style/SongActionRow"
+                android:text="@string/song_action_like" />
+        </LinearLayout>
 
-        <TextView android:id="@+id/song_action_queue" style="@style/SongActionRow"
-            android:drawableStart="@drawable/song_action_queue" android:text="@string/song_action_queue" />
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
 
-        <TextView android:id="@+id/song_action_info" style="@style/SongActionRow"
-            android:drawableStart="@drawable/song_action_info" android:text="@string/song_action_info" />
+            <TextView
+                android:id="@+id/song_action_playlist"
+                style="@style/SongActionRow"
+                android:text="@string/song_action_playlist" />
+
+            <TextView
+                android:id="@+id/song_action_next"
+                style="@style/SongActionRow"
+                android:text="@string/song_action_next" />
+
+            <TextView
+                android:id="@+id/song_action_queue"
+                style="@style/SongActionRow"
+                android:text="@string/song_action_queue" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/song_action_info"
+                style="@style/SongActionRow"
+                android:text="@string/song_action_info" />
+        </LinearLayout>
     </LinearLayout>
 </ScrollView>

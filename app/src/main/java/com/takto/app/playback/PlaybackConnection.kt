@@ -10,7 +10,13 @@ import androidx.media3.common.MediaLibraryInfo
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.extractor.metadata.id3.TextInformationFrame
+import androidx.media3.extractor.metadata.id3.BinaryFrame
+import androidx.media3.extractor.metadata.vorbis.VorbisComment
 import androidx.media3.session.MediaController
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
+import com.google.common.util.concurrent.Futures
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import com.takto.app.R
@@ -43,16 +49,96 @@ internal data class PlaybackState(
     val connectionFailed: Boolean = false,
     val hasPlaybackError: Boolean = false,
     val albumTitle: String? = null,
+    val lyrics: String? = null,
 )
 
 internal class PlaybackConnection(private val context: Context) {
+    internal data class QueueEntry(val index: Int, val item: MediaItem, val uid: Any)
+    internal data class QueueSnapshot(
+        val current: QueueEntry?, val upcoming: List<QueueEntry>, val ids: List<String>,
+        val source: String? = null, val version: Long = 0L,
+    )
     private var connection: ListenableFuture<MediaController>? = null
     private var controller: MediaController? = null
     private val mutableState = MutableStateFlow(PlaybackState())
     val state = mutableState.asStateFlow()
+    private val timer = MutableStateFlow(0L)
+    val sleepDeadline = timer.asStateFlow()
+    private val queueChanges = MutableStateFlow(0L)
+    val queueRevision = queueChanges.asStateFlow()
+    private val positionChanges = MutableStateFlow(0L)
+    val positionRevision = positionChanges.asStateFlow()
+    val lyricsCache = ActiveLyricsCache()
+
+    fun setSleepTimer(minutes: Int) = requestTimer(Bundle().apply {
+        putInt(PlaybackService.SLEEP_MINUTES, minutes)
+    })
+
+    private fun requestTimer(args: Bundle = Bundle.EMPTY) {
+        val player = controller ?: return
+        if (!player.availableSessionCommands.contains(PlaybackService.SLEEP_COMMAND)) return
+        val result = player.sendCustomCommand(PlaybackService.SLEEP_COMMAND, args)
+        result.addListener({
+            if (controller === player) runCatching { result.get() }.getOrNull()?.let {
+                if (it.resultCode == SessionResult.RESULT_SUCCESS) {
+                    timer.value = it.extras.getLong(PlaybackService.SLEEP_DEADLINE)
+                }
+            }
+        }, ContextCompat.getMainExecutor(context))
+    }
+
+    fun queueSnapshot(): QueueSnapshot {
+        val player = controller ?: return QueueSnapshot(null, emptyList(), emptyList())
+        if (!player.isCommandAvailable(Player.COMMAND_GET_TIMELINE)) {
+            return QueueSnapshot(null, emptyList(), emptyList())
+        }
+        val timeline = player.currentTimeline
+        val current = player.currentMediaItemIndex
+        val ids = List(player.mediaItemCount) { player.getMediaItemAt(it).mediaId }
+        if (current !in ids.indices) return QueueSnapshot(null, emptyList(), ids)
+        val window = androidx.media3.common.Timeline.Window()
+        fun entry(index: Int) = QueueEntry(index, player.getMediaItemAt(index), timeline.getWindow(index, window).uid)
+        val upcoming = buildList {
+            val nextMode = if (player.repeatMode == Player.REPEAT_MODE_ALL) Player.REPEAT_MODE_ALL
+                else Player.REPEAT_MODE_OFF
+            var index = timeline.getNextWindowIndex(current, nextMode, player.shuffleModeEnabled)
+            while (index != C.INDEX_UNSET && index != current) {
+                add(entry(index))
+                index = timeline.getNextWindowIndex(index, nextMode, player.shuffleModeEnabled)
+            }
+        }
+        val extras = player.sessionExtras
+        return QueueSnapshot(entry(current), upcoming, ids,
+            extras.getString(PlaybackService.SOURCE_KEY), extras.getLong(PlaybackService.QUEUE_VERSION))
+    }
+
+    fun removeUpcoming(snapshot: QueueSnapshot, entry: QueueEntry) {
+        editUpcoming(snapshot, entry)
+    }
+
+    fun moveUpcoming(snapshot: QueueSnapshot, entry: QueueEntry, target: QueueEntry) {
+        if (target != entry && target in snapshot.upcoming) editUpcoming(snapshot, entry, target)
+    }
+
+    private fun editUpcoming(snapshot: QueueSnapshot, entry: QueueEntry, target: QueueEntry? = null) {
+        val player = controller ?: return
+        val command = if (target == null) PlaybackService.REMOVE_QUEUE_COMMAND else PlaybackService.MOVE_QUEUE_COMMAND
+        if (entry !in snapshot.upcoming || !player.availableSessionCommands.contains(command)) return
+        player.sendCustomCommand(command, Bundle().apply {
+            putLong(PlaybackService.QUEUE_VERSION, snapshot.version)
+            if (target != null) putInt(PlaybackService.QUEUE_TARGET, target.index)
+            putInt(PlaybackService.QUEUE_INDEX, entry.index)
+            putInt(PlaybackService.QUEUE_CURRENT, snapshot.current?.index ?: C.INDEX_UNSET)
+            putStringArrayList(PlaybackService.QUEUE_IDS, ArrayList(snapshot.ids))
+        })
+    }
 
     private val playerListener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
+            if (events.containsAny(Player.EVENT_TIMELINE_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION,
+                    Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED, Player.EVENT_REPEAT_MODE_CHANGED)) {
+                queueChanges.value++
+            }
             publishState(
                 player,
                 traceMetadata = events.containsAny(
@@ -61,6 +147,7 @@ internal class PlaybackConnection(private val context: Context) {
                     Player.EVENT_TIMELINE_CHANGED,
                 ),
             )
+            if (events.contains(Player.EVENT_POSITION_DISCONTINUITY)) positionChanges.value++
         }
     }
 
@@ -69,6 +156,18 @@ internal class PlaybackConnection(private val context: Context) {
         val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
         val pending = MediaController.Builder(context, token)
             .setListener(object : MediaController.Listener {
+                override fun onExtrasChanged(controller: MediaController, extras: Bundle) {
+                    if (controller === this@PlaybackConnection.controller) queueChanges.value++
+                }
+                override fun onCustomCommand(
+                    controller: MediaController, command: SessionCommand, args: Bundle,
+                ): ListenableFuture<SessionResult> {
+                    if (controller === this@PlaybackConnection.controller && command == PlaybackService.SLEEP_UPDATE) {
+                        timer.value = args.getLong(PlaybackService.SLEEP_DEADLINE)
+                        return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                    }
+                    return super.onCustomCommand(controller, command, args)
+                }
                 override fun onDisconnected(controller: MediaController) {
                     if (controller === this@PlaybackConnection.controller) connectionFailed()
                 }
@@ -82,6 +181,7 @@ internal class PlaybackConnection(private val context: Context) {
                     controller = connected
                     connected.addListener(playerListener)
                     publishState(connected)
+                    requestTimer()
                     retrySessionRestore()
                 } catch (_: ExecutionException) {
                     connectionFailed()
@@ -99,6 +199,7 @@ internal class PlaybackConnection(private val context: Context) {
         connection = null
         pending?.let(MediaController::releaseFuture)
         mutableState.value = PlaybackState()
+        timer.value = 0L
     }
 
     fun retrySessionRestore() {
@@ -267,6 +368,7 @@ internal class PlaybackConnection(private val context: Context) {
         mutableState.value = PlaybackState(connectionFailed = true)
     }
 
+    @androidx.annotation.OptIn(UnstableApi::class)
     private fun publishState(player: Player, traceMetadata: Boolean = true) {
         val hasError = player.playerError != null
         val item = player.currentMediaItem
@@ -318,6 +420,18 @@ internal class PlaybackConnection(private val context: Context) {
             repeatMode = player.repeatMode,
             isConnected = true,
             hasPlaybackError = hasError,
+            lyrics = audioFormat?.metadata?.let { tags ->
+                (0 until tags.length()).asSequence().mapNotNull { index ->
+                    when (val tag = tags[index]) {
+                        is VorbisComment -> tag.value.takeIf { tag.key.equals("LYRICS", true) ||
+                            tag.key.equals("UNSYNCEDLYRICS", true) }
+                        is TextInformationFrame -> tag.description?.takeIf { it.equals("LYRICS", true) ||
+                            it.equals("UNSYNCEDLYRICS", true) }?.let { tag.values.joinToString("\n") }
+                        is BinaryFrame -> if (tag.id == "USLT") decodeId3Lyrics(tag.data) else null
+                        else -> null
+                    }?.takeIf(String::isNotBlank)
+                }.firstOrNull()
+            },
         )
     }
 }

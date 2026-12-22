@@ -15,13 +15,14 @@ internal abstract class EdgeColumn(context: Context, attrs: AttributeSet) : Line
     protected abstract val body: View
     protected abstract val floats: Boolean
     protected abstract fun clearBodyTop(pixels: Int)
+    protected open val drawHeaderScrim = true
 
     override fun onFinishInflate() {
         super.onFinishInflate()
         clipToPadding = false
         header.translationZ = 2f
         scrim.translationZ = 1f
-        addView(scrim, LayoutParams(LayoutParams.MATCH_PARENT, 0))
+        if (drawHeaderScrim) addView(scrim, LayoutParams(LayoutParams.MATCH_PARENT, 0))
     }
 
     fun setScrimColor(color: Int) = scrim.setColor(color)
@@ -44,8 +45,10 @@ internal abstract class EdgeColumn(context: Context, attrs: AttributeSet) : Line
         val clearance = paddingTop + header.measuredHeight
         clearBodyTop(clearance)
         body.measure(contentWidth, exact((height - paddingBottom).coerceAtLeast(0)))
-        val fade = (20 * resources.displayMetrics.density).roundToInt()
-        scrim.measure(exact(width), exact(clearance + fade))
+        if (drawHeaderScrim) {
+            val fade = (20 * resources.displayMetrics.density).roundToInt()
+            scrim.measure(exact(width), exact(clearance + fade))
+        }
         setMeasuredDimension(width, height)
     }
 
@@ -56,7 +59,7 @@ internal abstract class EdgeColumn(context: Context, attrs: AttributeSet) : Line
         }
         header.layout(paddingLeft, paddingTop, width - paddingRight, paddingTop + header.measuredHeight)
         body.layout(paddingLeft, 0, width - paddingRight, body.measuredHeight)
-        scrim.layout(0, 0, width, scrim.measuredHeight)
+        if (drawHeaderScrim) scrim.layout(0, 0, width, scrim.measuredHeight)
     }
 
     private fun exact(value: Int) = MeasureSpec.makeMeasureSpec(value, MeasureSpec.EXACTLY)
@@ -78,6 +81,8 @@ internal class TrackEdgeColumn(context: Context, attrs: AttributeSet) : EdgeColu
     override val header by lazy { findViewById<View>(R.id.track_header) }
     override val body by lazy { findViewById<TrackSelectionLayout>(R.id.track_selection) }
     override val floats get() = true
+
+    override val drawHeaderScrim = false
 
     override fun clearBodyTop(pixels: Int) {
         body.headerClearance = pixels

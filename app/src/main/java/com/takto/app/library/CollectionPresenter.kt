@@ -109,6 +109,64 @@ internal class CollectionPresenter(
     })
     private val songActions = LibrarySongActions(context, model, scope, artwork, workflows, playback::enqueue)
 
+    fun nowPlayingSongActions(mediaId: String, closePlayer: () -> Unit): List<com.takto.app.NowPlayingAction> {
+        val uri = mediaId.toUri()
+        val album = model.state.value.fullAlbumIndex?.albumFor(uri) ?: return emptyList()
+        val track = album.tracks.firstOrNull { it.uri == uri } ?: return emptyList()
+        val singer = singerFor(track)
+        return buildList {
+            add(com.takto.app.NowPlayingAction(R.string.now_go_to_album, R.drawable.ic_player_artwork) {
+                closePlayer()
+                goToSongAlbum(album)
+            })
+            if (singer != null) {
+                add(com.takto.app.NowPlayingAction(R.string.now_go_to_artist, R.drawable.ic_settings_profile) {
+                    closePlayer()
+                    goToSongArtist(singer)
+                })
+            }
+            add(com.takto.app.NowPlayingAction(R.string.song_action_playlist, R.drawable.song_action_playlist) {
+                songActions.showPlaylists(track)
+            })
+            add(com.takto.app.NowPlayingAction(R.string.song_action_next, R.drawable.ic_player_next) {
+                songActions.queue(track, next = true)
+            })
+            add(com.takto.app.NowPlayingAction(R.string.song_action_queue, R.drawable.song_action_queue) {
+                songActions.queue(track, next = false)
+            })
+            add(com.takto.app.NowPlayingAction(R.string.song_action_info, R.drawable.song_action_info) {
+                songActions.showInfo(track)
+            })
+        }
+    }
+
+    private fun showSongMenu(anchor: View, track: Track) {
+        val album = model.state.value.fullAlbumIndex?.albumFor(track.uri)
+        val singer = singerFor(track)
+        songActions.show(
+            anchor, track,
+            goToAlbum = album?.let { { goToSongAlbum(it, selectAlbums = true) } },
+            goToArtist = singer?.let { { goToSongArtist(it, closeTracklist = true) } },
+        )
+    }
+
+    private fun singerFor(track: Track): Album? = model.catalog.value?.groups?.values?.firstOrNull { group ->
+        group.cassette.key != "singer:unknown" && group.cassette.tracks.any { it.uri == track.uri }
+    }?.cassette
+
+    private fun goToSongAlbum(album: Album, selectAlbums: Boolean = false) {
+        navigate(Destination.LIBRARY)
+        if (selectAlbums && category != Category.ALBUMS) selectCategory(Category.ALBUMS)
+        openHomeCollection(album)
+    }
+
+    private fun goToSongArtist(singer: Album, closeTracklist: Boolean = false) {
+        navigate(Destination.LIBRARY)
+        if (closeTracklist && detail != null) closeAlbum(animate = false)
+        selectCategory(Category.SINGER)
+        enterSinger(singer)
+    }
+
     fun onPlaylistPhoto(uri: android.net.Uri?) = workflows.onPhoto(uri)
 
     private fun syncFlowActive() {
@@ -141,7 +199,7 @@ internal class CollectionPresenter(
     private val global = GlobalSearchPage(context, artwork, scope, insets, saved,
         model::setGlobalSearch, ::openGlobalCollection, { tracks, index ->
             playTracks(tracks, index, null, "global_search")
-        }, { anchor, track -> songActions.show(anchor, track) })
+        }, ::showSongMenu)
     private val settings = SettingsPage(
         context,
         ui.appearanceSettings.root.also { ui.root.removeView(it) },
@@ -164,7 +222,7 @@ internal class CollectionPresenter(
     private val home = HomePage(context, artwork, scope, playback, showPlayer,
         { navigate(Destination.LIBRARY) }, ::openHomeCollection,
         playAdded = { tracks, index -> playTracks(tracks, index, false, RECENTLY_ADDED_KEY) },
-        onAddedActions = songActions::show,
+        onAddedActions = ::showSongMenu,
         openAdded = { observeRecentlyAdded(open = true) },
         saved = saved,
         onPlaySuggestion = ::playHomeSuggestion,
@@ -1130,7 +1188,7 @@ internal class CollectionPresenter(
             }
             row.trackRowOptions.contentDescription = context.getString(R.string.library_track_options_title, title)
             row.trackRowOptions.setOnClickListener {
-                songActions.show(it, track)
+                showSongMenu(it, track)
             }
             return row.root
         }

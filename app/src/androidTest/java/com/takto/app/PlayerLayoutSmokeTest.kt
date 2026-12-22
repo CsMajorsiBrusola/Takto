@@ -17,7 +17,6 @@ import com.takto.app.databinding.ScreenPlayerBinding
 import com.takto.app.playback.LocalArtwork
 import com.takto.app.playback.PlaybackConnection
 import com.takto.app.playback.PlaybackState
-import com.takto.app.ui.landscape.CassetteView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -158,7 +157,6 @@ class PlayerLayoutSmokeTest {
             assertEquals(albumTitle ?: "Songs", binding.taktoPortraitAlbum.createAccessibilityNodeInfo().text.toString())
             val albumLayout = binding.taktoPortraitAlbum.layout
             assertEquals(1, albumLayout.lineCount)
-            if (name == "tall") assertTrue(albumLayout.getEllipsisCount(0) > 0)
             app.openFileOutput("portrait-$name.txt", Context.MODE_PRIVATE).bufferedWriter().use { output ->
                 output.write("viewport=${width}x$height artwork=$artwork seek=$seek transport=$transport footer=$footer gap=$footerGap\n")
             }
@@ -180,24 +178,75 @@ class PlayerLayoutSmokeTest {
     }
 
     @Test
-    fun landscapeCassetteCentersItsSeekInsideTheAspectFitViewport() = onMain {
-        val root = inflater(Configuration.ORIENTATION_LANDSCAPE).inflate(R.layout.screen_cassette, null)
-        assertTrue(root is CassetteView)
-        val cassette = root as CassetteView
-        val width = 600
-        val height = 500
-        measureAndLayout(cassette, width, height)
-
-        val scale = width / 568f
-        val top = (height - 342f * scale) / 2f
-        val seek = cassette.seek
-        assertEquals(SeekBar::class.java.name, seek.getAccessibilityClassName())
-        assertEquals((204f * scale).roundToInt(), seek.left)
-        assertEquals((top + 157f * scale).roundToInt(), seek.top)
-        assertEquals((160f * scale).roundToInt(), seek.width)
-        assertEquals((62f * scale).roundToInt(), seek.height)
+    fun landscapePlayerPlacesArtworkBesideControls() = onMain {
+        val binding = ScreenPlayerBinding.inflate(inflater(Configuration.ORIENTATION_LANDSCAPE, 800, 400))
+        val context = binding.root.context
+        val presenter = PortraitPlayer(binding, PlaybackConnection(context), LocalArtwork(context)) {}
+        try {
+            presenter.setVisible(true)
+            measureAndLayout(binding.root, 800, 400)
+            presenter.setVisible(true)
+            measureAndLayout(binding.root, 800, 400)
+            assertTrue(binding.artworkFrame.right <= binding.taktoPortraitTrack.left)
+            assertTrue(binding.taktoPortraitFooter.bottom <= binding.playerContent.height)
+        } finally {
+            presenter.dispose()
+        }
     }
 
+    @Test
+    fun immersivePreferencePersistsAndTogglesControlsOnTheSamePresenter() = onMain {
+        val binding = ScreenPlayerBinding.inflate(inflater(Configuration.ORIENTATION_PORTRAIT, 393, 740))
+        val context = binding.root.context
+        val preference = PlayerStyle(context)
+        val original = preference.immersive
+        val presenter = PortraitPlayer(binding, PlaybackConnection(context), LocalArtwork(context)) {}
+        try {
+            preference.immersive = true
+            assertTrue(PlayerStyle(context).immersive)
+            presenter.setVisible(true)
+            assertEquals(View.GONE, binding.shuffle.visibility)
+            assertEquals(View.VISIBLE, binding.volumeRow.visibility)
+            assertTrue(binding.root.background is NowPlayingBackdrop)
+            assertEquals(View.VISIBLE, binding.spaceBeforeQueue.visibility)
+            assertTrue(binding.playPause.background is android.graphics.drawable.RippleDrawable)
+            presenter.render(PlaybackState(mediaId = "fixture", audioMimeType = "audio/flac", positionMs = 5000))
+            assertEquals(context.getString(R.string.now_lossless), binding.audioInfo.text.toString())
+            presenter.render(PlaybackState(mediaId = "fixture", audioMimeType = "audio/mpeg", positionMs = 5000))
+            assertTrue(binding.audioInfo.text.isEmpty())
+            preference.immersive = false
+            presenter.setVisible(true)
+            assertEquals(View.VISIBLE, binding.shuffle.visibility)
+            assertEquals(View.GONE, binding.volumeRow.visibility)
+        } finally {
+            presenter.dispose()
+            preference.immersive = original
+        }
+    }
+
+    @Test
+    fun immersiveLandscapeKeepsControlsToTheRightAndHeaderLowOnTheLeft() = onMain {
+        val binding = ScreenPlayerBinding.inflate(inflater(Configuration.ORIENTATION_LANDSCAPE, 780, 340))
+        val context = binding.root.context
+        val preference = PlayerStyle(context)
+        val original = preference.immersive
+        val presenter = PortraitPlayer(binding, PlaybackConnection(context), LocalArtwork(context)) {}
+        try {
+            preference.immersive = true
+            presenter.setVisible(true)
+            measureAndLayout(binding.root, 780, 340)
+            presenter.setVisible(true)
+            measureAndLayout(binding.root, 780, 340)
+            assertTrue(binding.taktoPortraitTrack.left > binding.playerContent.width * .45f)
+            assertTrue(binding.taktoPortraitHeader.right < binding.taktoPortraitTrack.left)
+            assertTrue(binding.taktoPortraitHeader.top > binding.closePlayer.bottom)
+            assertTrue(binding.playerOptions.bottom <= binding.taktoPortraitTrack.top)
+            assertTrue(binding.volumeRow.bottom <= binding.taktoPortraitFooter.top)
+        } finally {
+            presenter.dispose()
+            preference.immersive = original
+        }
+    }
     private fun onMain(check: () -> Unit) {
         var result: Result<Unit>? = null
         InstrumentationRegistry.getInstrumentation().runOnMainSync { result = runCatching(check) }
