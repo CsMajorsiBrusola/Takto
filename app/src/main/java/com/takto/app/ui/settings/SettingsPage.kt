@@ -480,12 +480,12 @@ internal class SettingsPage(
         }, LinearLayout.LayoutParams(-1, -2))
         addView(creditsDivider())
         addView(creditsSection(R.string.settings_credits_development) {
-            addView(creditsLink(R.string.settings_credits_username) {
+            addView(creditsLink(R.string.settings_credits_username, 16f) {
                 context.startActivity(Intent(
                     Intent.ACTION_VIEW,
                     Uri.parse("https://github.com/${context.getString(R.string.settings_credits_username)}"),
                 ))
-            }, textSize = 16f)
+            })
             addView(creditsText(R.string.settings_credits_developer_role, secondary = true))
         })
         addView(creditsDivider())
@@ -561,17 +561,12 @@ internal class SettingsPage(
         setLineSpacing(dp(2).toFloat(), 1f)
     }
 
-    private fun creditsLink(text: Int, textSize: Float) = TextView(context).apply {
+    private fun creditsLink(text: Int, textSize: Float, click: () -> Unit) = TextView(context).apply {
         this.textSize = textSize
         movementMethod = LinkMovementMethod.getInstance()
         highlightColor = Color.TRANSPARENT
         val link = SpannableStringBuilder()
-        appendFooterLink(link, text) {
-            context.startActivity(Intent(
-                Intent.ACTION_VIEW,
-                Uri.parse("https://github.com/${context.getString(text)}"),
-            ))
-        }
+        appendFooterLink(link, text, click)
         this.text = link
     }
 
