@@ -2,8 +2,6 @@ package com.takto.app
 
 import android.app.Dialog
 import android.content.Context
-import android.content.res.Configuration
-import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
@@ -34,7 +32,8 @@ internal class NowPlayingPanels(
     }
 
     fun options(mediaId: String?, title: String?, artist: String?, actions: List<NowPlayingAction>) {
-        val body = column()
+        val sheet = NowPlayingSheet(context, sideWidthDp = 340)
+        sheet.setSurface(context.getColor(R.color.player_graphite))
         if (mediaId != null) {
             val header = LinearLayout(context).apply {
                 gravity = Gravity.CENTER_VERTICAL
@@ -64,14 +63,16 @@ internal class NowPlayingPanels(
                     ellipsize = android.text.TextUtils.TruncateAt.END
                 })
             }, LinearLayout.LayoutParams(0, -2, 1f))
-            body.addView(header)
+            sheet.body.addView(header)
+            sheet.addDragTarget(header)
         }
+        val actionsBody = column()
         for (action in actions) {
             if (action.label == R.string.song_action_playlist || action.label == R.string.song_action_info) {
-                body.addView(View(context).apply { setBackgroundColor(0x24e5dfd0) },
+                actionsBody.addView(View(context).apply { setBackgroundColor(0x24e5dfd0) },
                     LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(4); bottomMargin = dp(4) })
             }
-            body.addView(LinearLayout(context).apply {
+            actionsBody.addView(LinearLayout(context).apply {
                 gravity = Gravity.CENTER_VERTICAL
                 minimumHeight = dp(48)
                 val selectable = android.util.TypedValue()
@@ -89,25 +90,18 @@ internal class NowPlayingPanels(
                 setOnClickListener { dismiss(); action.invoke() }
             })
         }
-        show(object : ScrollView(context) {
+        val scroll = object : ScrollView(context) {
             override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
                 val requested = MeasureSpec.getSize(heightMeasureSpec)
                 val limit = (context.resources.displayMetrics.heightPixels * .82f).roundToInt()
                 val capped = if (requested > 0) minOf(limit, requested) else limit
                 super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(capped, MeasureSpec.AT_MOST))
             }
-        }.apply {
-            addView(body)
-            background = GradientDrawable().apply {
-                setColor(context.getColor(R.color.player_graphite))
-                val radius = dp(20).toFloat()
-                if (context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
-                    cornerRadius = radius
-                } else {
-                    cornerRadii = floatArrayOf(radius, radius, radius, radius, 0f, 0f, 0f, 0f)
-                }
-            }
-        })
+        }.apply { addView(actionsBody) }
+        sheet.body.addView(scroll)
+        sheet.setScrollTarget(scroll)
+        dismiss()
+        dialog = sheet.show()
     }
 
     fun lyrics() {
@@ -126,12 +120,6 @@ internal class NowPlayingPanels(
         dismiss()
         dialog = NowPlayingQueue(context, playback, artwork, lifecycle, sourceName, ::sleep).show()
     }
-    private fun show(body: View) {
-        dismiss()
-        val landscape = context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        dialog = NowPlayingModal(context, body, landscape, sideWidth = dp(340), fillSideHeight = false).show()
-    }
-
     private fun column() = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(16), dp(12), dp(16), dp(12))

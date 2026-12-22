@@ -20,7 +20,7 @@ import android.widget.TextView
 import androidx.core.graphics.ColorUtils
 import kotlin.math.roundToInt
 
-internal class NowPlayingSheet(private val context: Context) {
+internal class NowPlayingSheet(private val context: Context, sideWidthDp: Int = 300) {
     val landscape = context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     val carbon = context.getColor(R.color.takto_portrait_surface)
     val ivory = context.getColor(R.color.takto_portrait_primary)
@@ -41,7 +41,7 @@ internal class NowPlayingSheet(private val context: Context) {
     private var compact = false
     private val modal = NowPlayingModal(
         context, body, landscape,
-        sideWidth = dp(300),
+        sideWidth = dp(sideWidthDp),
         fillSideHeight = true,
         openingSize = { available ->
             if (landscape) (available * .53f).roundToInt().coerceIn(dp(300), dp(540))
