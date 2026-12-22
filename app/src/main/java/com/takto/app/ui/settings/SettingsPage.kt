@@ -93,6 +93,7 @@ internal class SettingsPage(
     private var header: LinearLayout? = null
     private var scrim: TopScrollScrim? = null
     private var scroll: ScrollView? = null
+    private val appearanceContentBottomPadding = (appearance as ScrollView).getChildAt(0)?.paddingBottom ?: 0
     private var permissionStatus: TextView? = null
     private var shuffleStatus: TextView? = null
     private var repeatStatus: TextView? = null
@@ -544,7 +545,16 @@ internal class SettingsPage(
 
     private fun applyBottomPadding() {
         val bottom = dp(16) + maxOf(clearance, if (page == null) keyboardOverlap else 0)
-        scroll?.let { it.setPadding(0, it.paddingTop, 0, bottom) }
+        scroll?.let { scroller ->
+            // ScrollView's interception checks canScrollVertically(), whose range excludes
+            // its bottom padding. Keep footer clearance inside the content so drags that
+            // start on clickable rows can intercept even when only that clearance overflows.
+            scroller.setPadding(0, scroller.paddingTop, 0, 0)
+            scroller.getChildAt(0)?.let { content ->
+                val original = if (page == Page.APPEARANCE) appearanceContentBottomPadding else 0
+                content.setPadding(content.paddingLeft, content.paddingTop, content.paddingRight, original + bottom)
+            }
+        }
     }
 
     private fun applyContentWidth() {
