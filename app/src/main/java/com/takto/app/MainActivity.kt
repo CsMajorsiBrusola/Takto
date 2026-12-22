@@ -313,7 +313,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun syncKeepScreenOn(
         state: com.takto.app.playback.PlaybackState = playback.state.value,
-        foreground: Boolean = isResumed,
+        foreground: Boolean = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED),
     ) {
         if (!::binding.isInitialized) return
         if (foreground && appearancePreferences.keepScreenOn && state.isPlaying) {
