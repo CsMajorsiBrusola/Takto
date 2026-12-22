@@ -1146,7 +1146,6 @@ internal class CollectionPresenter(
         ui.miniCover.clear()
         ui.trackArtwork.clear()
         trackMotion.dispose()
-        dialog.dismiss()
         ui.browse.animate().cancel()
         back.remove()
     }
