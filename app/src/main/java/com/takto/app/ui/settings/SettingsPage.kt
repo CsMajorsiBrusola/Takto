@@ -411,6 +411,10 @@ internal class SettingsPage(
     }
 
     private fun fillSubpage(host: LinearLayout, selected: Page) {
+        if (selected == Page.CREDITS) {
+            host.addView(creditsPage())
+            return
+        }
         host.addView(card().apply {
             when (selected) {
                 Page.PLAYBACK -> {
@@ -450,13 +454,133 @@ internal class SettingsPage(
                         setPadding(dp(12), dp(12), dp(12), dp(12))
                     })
                 }
-                Page.CREDITS -> append(note(
-                    R.string.settings_credits,
-                    R.string.settings_credits_body,
-                ))
                 Page.APPEARANCE -> Unit
+                Page.CREDITS -> Unit
             }
         })
+    }
+
+    private fun creditsPage() = column().apply {
+        val brand = TextView(context).apply {
+            setText(R.string.settings_brand)
+            textSize = 30f
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+            setTextColor(ivory)
+            gravity = Gravity.CENTER
+        }
+        addView(brand, LinearLayout.LayoutParams(-1, -2).apply {
+            topMargin = dp(12)
+        })
+        addView(TextView(context).apply {
+            setText(R.string.settings_tagline)
+            textSize = 13f
+            setTextColor(context.getColor(R.color.takto_portrait_secondary))
+            gravity = Gravity.CENTER
+            setPadding(0, dp(2), 0, dp(20))
+        }, LinearLayout.LayoutParams(-1, -2))
+        addView(creditsDivider())
+        addView(creditsSection(R.string.settings_credits_development) {
+            addView(creditsLink(R.string.settings_credits_username) {
+                context.startActivity(Intent(
+                    Intent.ACTION_VIEW,
+                    Uri.parse("https://github.com/${context.getString(R.string.settings_credits_username)}"),
+                ))
+            }, textSize = 16f)
+            addView(creditsText(R.string.settings_credits_developer_role, secondary = true))
+        })
+        addView(creditsDivider())
+        addView(creditsSection(R.string.settings_credits_inspiration) {
+            addView(creditsText(R.string.settings_credits_rechord, strong = true))
+            addView(creditsText(R.string.settings_credits_rechord_note, secondary = true))
+            addView(creditsText(R.string.settings_credits_physical_media, strong = true),
+                LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
+            addView(creditsText(R.string.settings_credits_physical_media_note, secondary = true))
+        })
+        addView(creditsDivider())
+        addView(creditsSection(R.string.settings_credits_built_with) {
+            addView(creditsText(R.string.settings_credits_technologies))
+            val attribution = SpannableStringBuilder().apply {
+                append(context.getString(R.string.settings_credits_attributions_prefix))
+                appendFooterLink(this, R.string.settings_credits_open_source_licenses) {
+                    open(Page.LICENSES)
+                }
+                append('.')
+            }
+            addView(TextView(context).apply {
+                text = attribution
+                textSize = 12f
+                setTextColor(context.getColor(R.color.takto_portrait_secondary))
+                movementMethod = LinkMovementMethod.getInstance()
+                highlightColor = Color.TRANSPARENT
+                setPadding(0, dp(6), 0, 0)
+            })
+        })
+        addView(creditsDivider())
+        addView(column().apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(4), dp(18), dp(4), dp(16))
+            addView(ImageView(context).apply {
+                setImageResource(R.drawable.song_action_liked)
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }, LinearLayout.LayoutParams(dp(20), dp(20)))
+            addView(TextView(context).apply {
+                setText(R.string.settings_credits_closing)
+                textSize = 14f
+                setTextColor(ivory)
+                gravity = Gravity.CENTER
+                setPadding(0, dp(8), 0, dp(4))
+            })
+            addView(TextView(context).apply {
+                setText(R.string.settings_credits_closing_subtitle)
+                textSize = 12f
+                setTextColor(context.getColor(R.color.takto_portrait_secondary))
+                gravity = Gravity.CENTER
+            })
+        })
+    }
+
+    private fun creditsSection(title: Int, content: LinearLayout.() -> Unit) = column().apply {
+        setPadding(dp(4), dp(14), dp(4), dp(14))
+        addView(label(title, 11f, champagne).apply {
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            letterSpacing = .08f
+            setPadding(0, 0, 0, dp(8))
+        })
+        content()
+    }
+
+    private fun creditsText(
+        text: Int,
+        secondary: Boolean = false,
+        strong: Boolean = false,
+    ) = TextView(context).apply {
+        setText(text)
+        textSize = if (strong) 16f else 13f
+        setTextColor(if (secondary) context.getColor(R.color.takto_portrait_secondary) else ivory)
+        if (strong) typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+        setLineSpacing(dp(2).toFloat(), 1f)
+    }
+
+    private fun creditsLink(text: Int, textSize: Float) = TextView(context).apply {
+        this.textSize = textSize
+        movementMethod = LinkMovementMethod.getInstance()
+        highlightColor = Color.TRANSPARENT
+        val link = SpannableStringBuilder()
+        appendFooterLink(link, text) {
+            context.startActivity(Intent(
+                Intent.ACTION_VIEW,
+                Uri.parse("https://github.com/${context.getString(text)}"),
+            ))
+        }
+        this.text = link
+    }
+
+    private fun creditsDivider() = View(context).apply {
+        setBackgroundColor(0x33B5A484)
+        layoutParams = LinearLayout.LayoutParams(-1, dp(1)).apply {
+            marginStart = dp(4)
+            marginEnd = dp(4)
+        }
     }
 
     private fun applicationFooter() = column().apply {
@@ -469,8 +593,6 @@ internal class SettingsPage(
             appendFooterLink(this, R.string.settings_footer_github) {
                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/CsMajorsiBrusola/Takto")))
             }
-            append("  ·  ")
-            appendFooterLink(this, R.string.settings_footer_license) { open(Page.LICENSES) }
             append("  ·  ")
             appendFooterLink(this, R.string.settings_footer_credits) { open(Page.CREDITS) }
         }

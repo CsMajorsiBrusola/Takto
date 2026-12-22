@@ -9,10 +9,22 @@
     <string name="settings_local_music">Local Music</string>
     <string name="settings_appearance">Appearance</string>
     <string name="settings_credits">Credits</string>
-    <string name="settings_credits_body">Takto is built with AndroidX, Media3, Room, Material Components for Android, and Kotlin Coroutines.</string>
+    <string name="settings_credits_development">Development</string>
+    <string name="settings_credits_username" translatable="false">CsMajorsiBrusola</string>
+    <string name="settings_credits_developer_role">Creator, developer, and designer.</string>
+    <string name="settings_credits_inspiration">Inspiration</string>
+    <string name="settings_credits_rechord">ReChord</string>
+    <string name="settings_credits_rechord_note">For dropping a feature and accidentally creating a competitor.</string>
+    <string name="settings_credits_physical_media">The era of physical media</string>
+    <string name="settings_credits_physical_media_note">Inspired by a time when listening to music was an experience, not an endless feed.</string>
+    <string name="settings_credits_built_with">Built With</string>
+    <string name="settings_credits_technologies">Kotlin · Android Jetpack · Media3 / ExoPlayer · Room</string>
+    <string name="settings_credits_attributions_prefix">Full dependency attributions are available in </string>
+    <string name="settings_credits_open_source_licenses">Open-source Licenses</string>
+    <string name="settings_credits_closing">For those who still believe in owning their music.</string>
+    <string name="settings_credits_closing_subtitle">Built with passion. Designed for listening.</string>
     <string name="settings_footer_brand_version">Takto. v%1$s</string>
     <string name="settings_footer_github">GitHub</string>
-    <string name="settings_footer_license">License</string>
     <string name="settings_footer_credits">Credits</string>
     <string name="appearance_theme">Theme</string>
     <string name="appearance_theme_light">Light</string>
