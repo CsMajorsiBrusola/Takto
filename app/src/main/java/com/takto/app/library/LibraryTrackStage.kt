@@ -6,8 +6,6 @@ import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Rect
 import android.graphics.RectF
-import android.os.Build
-import android.provider.Settings
 import android.util.AttributeSet
 import android.view.View
 import android.view.Gravity
@@ -16,6 +14,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import androidx.core.graphics.withSave
 import androidx.core.view.isVisible
+import com.takto.app.nonessentialAnimationsEnabled
 import androidx.core.view.doOnPreDraw
 import com.takto.app.R
 import com.takto.app.databinding.ScreenLibraryBinding
@@ -354,9 +353,5 @@ internal class TrackSelectionMotion(private val ui: ScreenLibraryBinding, privat
         animator = null
     }
 
-    private fun animationsEnabled(): Boolean = if (Build.VERSION.SDK_INT >= 26) {
-        ValueAnimator.areAnimatorsEnabled()
-    } else {
-        Settings.Global.getFloat(ui.root.context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
-    }
+    private fun animationsEnabled(): Boolean = ui.root.context.nonessentialAnimationsEnabled()
 }

@@ -12,15 +12,17 @@ import android.graphics.RadialGradient
 import android.graphics.Rect
 import android.graphics.Shader
 import android.graphics.drawable.Drawable
-import android.os.Build
-import android.provider.Settings
 import androidx.core.graphics.ColorUtils
+import com.takto.app.AppThemeSettings
+import com.takto.app.nonessentialAnimationsEnabled
 import kotlin.math.roundToInt
 
 /** Draws the library surface without a bitmap effect or a per-frame shader allocation. */
 internal class LibraryBackdrop(private val context: Context) : Drawable() {
     private data class Surface(val style: LibraryBackgroundStyle, val first: Int, val second: Int)
 
+    private val carbonColor = AppThemeSettings.surfaceColor(context)
+    private val carbon = Surface(LibraryBackgroundStyle.CARBON, carbonColor, carbonColor)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var source = carbon
     private var target = carbon
@@ -34,7 +36,7 @@ internal class LibraryBackdrop(private val context: Context) : Drawable() {
     val topTint: Int
         get() = when (target.style) {
             LibraryBackgroundStyle.GRADIENT -> ColorUtils.blendARGB(target.first, target.second, .35f)
-            LibraryBackgroundStyle.AMBIENT_GLOW -> CARBON_COLOR
+            LibraryBackgroundStyle.AMBIENT_GLOW -> carbonColor
             else -> target.first
         }
 
@@ -102,11 +104,11 @@ internal class LibraryBackdrop(private val context: Context) : Drawable() {
         return when (surface.style) {
             LibraryBackgroundStyle.GRADIENT -> LinearGradient(bounds.left.toFloat(), bounds.top.toFloat(),
                 bounds.right.toFloat(), bounds.bottom.toFloat(),
-                intArrayOf(surface.first, surface.second, CARBON_COLOR), floatArrayOf(0f, .48f, .86f),
+                intArrayOf(surface.first, surface.second, carbonColor), floatArrayOf(0f, .48f, .86f),
                 Shader.TileMode.CLAMP)
             LibraryBackgroundStyle.AMBIENT_GLOW -> RadialGradient(centerX ?: x, centerY ?: y,
                 minOf(bounds.width(), bounds.height()) * .58f,
-                intArrayOf(surface.first, surface.second, CARBON_COLOR), floatArrayOf(0f, .48f, 1f),
+                intArrayOf(surface.first, surface.second, carbonColor), floatArrayOf(0f, .48f, 1f),
                 Shader.TileMode.CLAMP)
             else -> null
         }
@@ -124,11 +126,7 @@ internal class LibraryBackdrop(private val context: Context) : Drawable() {
         canvas.drawRect(bounds, paint)
     }
 
-    private fun motionEnabled() = if (Build.VERSION.SDK_INT >= 26) {
-        ValueAnimator.areAnimatorsEnabled()
-    } else {
-        Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
-    }
+    private fun motionEnabled() = context.nonessentialAnimationsEnabled()
 
     override fun setAlpha(alpha: Int) = Unit
     override fun setColorFilter(colorFilter: ColorFilter?) = Unit
@@ -141,7 +139,7 @@ internal class LibraryBackdrop(private val context: Context) : Drawable() {
         return when (appearance.style) {
             LibraryBackgroundStyle.CARBON -> carbon
             LibraryBackgroundStyle.DOMINANT_COLOR -> Surface(appearance.style,
-                tint(palette.dominant, intensity), CARBON_COLOR)
+                tint(palette.dominant, intensity), carbonColor)
             LibraryBackgroundStyle.GRADIENT -> Surface(appearance.style,
                 tint(palette.strong, intensity), tint(palette.muted, intensity * .72f))
             LibraryBackgroundStyle.AMBIENT_GLOW -> Surface(appearance.style,
@@ -157,11 +155,6 @@ internal class LibraryBackdrop(private val context: Context) : Drawable() {
         val scale = minOf(1f, 110f / maxOf(1, red, green, blue))
         val subdued = Color.rgb((red * scale).roundToInt(), (green * scale).roundToInt(),
             (blue * scale).roundToInt())
-        return ColorUtils.blendARGB(CARBON_COLOR, subdued, intensity)
-    }
-
-    companion object {
-        const val CARBON_COLOR = 0xff111111.toInt()
-        private val carbon = Surface(LibraryBackgroundStyle.CARBON, CARBON_COLOR, CARBON_COLOR)
+        return ColorUtils.blendARGB(carbonColor, subdued, intensity)
     }
 }

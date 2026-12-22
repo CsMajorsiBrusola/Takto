@@ -2,11 +2,13 @@ package com.takto.app
 
 import android.Manifest
 import android.content.Intent
+import android.content.SharedPreferences
 import android.graphics.Color
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import android.view.WindowManager.LayoutParams
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.PickVisualMediaRequest
@@ -51,6 +53,23 @@ class MainActivity : AppCompatActivity() {
     private lateinit var playback: PlaybackConnection
     private lateinit var player: PlayerPresenter
     private lateinit var collection: CollectionPresenter
+    private val appearancePreferences by lazy { AppearanceSettingsPreferences(this) }
+    private var appliedTheme = AppTheme.DARK
+    private val appearancePreferenceListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        when (key) {
+            AppearanceSettingsPreferences.THEME -> {
+                val next = appearancePreferences.theme
+                val nightModeUnchanged = (appliedTheme == AppTheme.LIGHT) == (next == AppTheme.LIGHT)
+                appliedTheme = next
+                AppThemeSettings.apply(this)
+                if (nightModeUnchanged) recreate()
+            }
+            AppearanceSettingsPreferences.KEEP_SCREEN_ON -> syncKeepScreenOn()
+            AppearanceSettingsPreferences.TRACK_DURATION -> {
+                if (::collection.isInitialized) collection.refreshTrackDurationPreference()
+            }
+        }
+    }
     private var overlaySearchKeyboard = false
     private var browseSearchVisible = false
     private var defaultSoftInputMode = 0
@@ -77,10 +96,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        AppThemeSettings.apply(this)
+        appliedTheme = appearancePreferences.theme
+        setTheme(if (appliedTheme == AppTheme.OLED) R.style.Theme_Takto_Oled else R.style.Theme_Takto)
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         defaultSoftInputMode = window.attributes.softInputMode
         binding = ActivityMainBinding.inflate(layoutInflater)
+        binding.root.setBackgroundColor(AppThemeSettings.surfaceColor(this))
         setContentView(binding.root)
         library = ViewModelProvider(this)[LibraryViewModel::class.java]
         val playerModel = ViewModelProvider(this)[PlayerViewModel::class.java]
@@ -158,6 +181,7 @@ class MainActivity : AppCompatActivity() {
                     }.distinctUntilChanged()
                     combine(catalog, playback.state, ::Pair).collect { (libraryState, playbackState) ->
                         collection.render(libraryState, playbackState)
+                        syncKeepScreenOn(playbackState)
                         if (showingPlayer.value) player.render(playbackState)
                     }
                 }
@@ -236,6 +260,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
+        getSharedPreferences(AppearanceSettingsPreferences.PREFERENCES, MODE_PRIVATE)
+            .registerOnSharedPreferenceChangeListener(appearancePreferenceListener)
         player.setActive(true)
         collection.setActive(!showingPlayer.value)
         val granted = hasAudioPermission()
@@ -244,6 +270,16 @@ class MainActivity : AppCompatActivity() {
             if (granted) playback.retrySessionRestore()
         }
         playback.connect()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        syncKeepScreenOn()
+    }
+
+    override fun onPause() {
+        syncKeepScreenOn(foreground = false)
+        super.onPause()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -269,8 +305,21 @@ class MainActivity : AppCompatActivity() {
         window.navigationBarColor = color
         if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         WindowCompat.getInsetsController(window, binding.root).apply {
-            isAppearanceLightStatusBars = false
-            isAppearanceLightNavigationBars = false
+            val light = AppThemeSettings.lightSystemBars(this@MainActivity)
+            isAppearanceLightStatusBars = light
+            isAppearanceLightNavigationBars = light
+        }
+    }
+
+    private fun syncKeepScreenOn(
+        state: com.takto.app.playback.PlaybackState = playback.state.value,
+        foreground: Boolean = isResumed,
+    ) {
+        if (!::binding.isInitialized) return
+        if (foreground && appearancePreferences.keepScreenOn && state.isPlaying) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
     }
 
@@ -302,6 +351,9 @@ class MainActivity : AppCompatActivity() {
         ContextCompat.checkSelfPermission(this, audioPermission) == PackageManager.PERMISSION_GRANTED
 
     override fun onStop() {
+        getSharedPreferences(AppearanceSettingsPreferences.PREFERENCES, MODE_PRIVATE)
+            .unregisterOnSharedPreferenceChangeListener(appearancePreferenceListener)
+        syncKeepScreenOn(foreground = false)
         finishLaunch()
         collection.setActive(false)
         player.setActive(false)

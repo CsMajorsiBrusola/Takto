@@ -8,6 +8,22 @@
     <string name="settings_playback">Playback</string>
     <string name="settings_local_music">Local Music</string>
     <string name="settings_appearance">Appearance</string>
+    <string name="appearance_theme">Theme</string>
+    <string name="appearance_theme_light">Light</string>
+    <string name="appearance_theme_dark">Dark</string>
+    <string name="appearance_theme_oled">OLED</string>
+    <string name="appearance_player_style">Player Style</string>
+    <string name="appearance_classic_subtitle">Traditional album cover</string>
+    <string name="appearance_immersive_subtitle">Edge-to-edge artwork</string>
+    <string name="appearance_background">Background</string>
+    <string name="appearance_display">Display</string>
+    <string name="appearance_keep_screen_on">Keep Screen On</string>
+    <string name="appearance_keep_screen_on_summary">While music is playing</string>
+    <string name="appearance_track_duration">Track Duration</string>
+    <string name="appearance_track_duration_summary">Show duration in tracklists</string>
+    <string name="appearance_visual_effects">Visual Effects</string>
+    <string name="appearance_visual_effects_summary">Interface animations and transitions</string>
+    <string name="appearance_preview_controls">‹  ▶  ›</string>
     <string name="settings_about">About Takto.</string>
     <string name="settings_getting_started">Getting Started</string>
     <string name="settings_privacy">Privacy Policy</string>
@@ -41,4 +57,18 @@
     <item name="settings_repeat_row" type="id" />
     <item name="settings_shuffle_row" type="id" />
     <item name="settings_open_appearance" type="id" />
+    <item name="background_carbon" type="id" />
+    <item name="background_dominant" type="id" />
+    <item name="background_gradient" type="id" />
+    <item name="background_glow" type="id" />
+    <item name="background_intensity" type="id" />
+    <item name="restore_appearance" type="id" />
+    <item name="appearance_theme_light" type="id" />
+    <item name="appearance_theme_dark" type="id" />
+    <item name="appearance_theme_oled" type="id" />
+    <item name="appearance_player_classic" type="id" />
+    <item name="appearance_player_immersive" type="id" />
+    <item name="appearance_keep_screen_on" type="id" />
+    <item name="appearance_track_duration" type="id" />
+    <item name="appearance_visual_effects" type="id" />
 </resources>

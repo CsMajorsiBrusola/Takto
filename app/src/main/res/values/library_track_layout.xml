@@ -1,5 +1,6 @@
 <resources>
     <dimen name="library_track_row_height">50dp</dimen>
+    <dimen name="library_track_duration_width">48dp</dimen>
     <string name="library_track_show_all">Show all tracks</string>
     <string name="library_track_shuffle">Shuffle</string>
     <string name="library_track_play_all">Play All</string>

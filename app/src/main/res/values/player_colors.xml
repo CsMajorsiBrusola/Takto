@@ -1,9 +1,10 @@
 <resources>
-    <color name="player_background">#080808</color>
-    <color name="player_carbon">#101010</color>
-    <color name="player_graphite">#333333</color>
+    <color name="player_background">#F7F5F0</color>
+    <color name="player_carbon">#E5DFD0</color>
+    <color name="player_graphite">#D5CFC3</color>
     <color name="player_champagne">#B5A484</color>
-    <color name="player_ivory">#E8E3D8</color>
-    <color name="player_text">#FAFAFA</color>
-    <color name="player_muted">#A4A4A4</color>
+    <color name="player_ivory">#111111</color>
+    <color name="player_text">#111111</color>
+    <color name="player_muted">#665F54</color>
+    <color name="settings_card">#FFFFFF</color>
 </resources>

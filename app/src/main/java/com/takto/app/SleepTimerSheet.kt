@@ -48,7 +48,7 @@ internal class SleepTimerSheet(
     private val config = context.resources.configuration
     private val landscape = config.orientation == Configuration.ORIENTATION_LANDSCAPE
     private val compact = if (landscape) config.screenHeightDp < 430 else config.screenHeightDp < 540
-    private val carbon = context.getColor(R.color.takto_portrait_surface)
+    private val carbon = AppThemeSettings.surfaceColor(context)
     private val graphite = context.getColor(R.color.player_graphite)
     private val champagne = context.getColor(R.color.player_champagne)
     private val ivory = context.getColor(R.color.takto_portrait_primary)

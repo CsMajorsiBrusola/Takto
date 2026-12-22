@@ -28,6 +28,7 @@ import androidx.core.view.isVisible
 import androidx.core.widget.TextViewCompat
 import androidx.core.widget.doAfterTextChanged
 import androidx.media3.common.Player
+import com.takto.app.AppThemeSettings
 import com.takto.app.BuildConfig
 import com.takto.app.R
 import com.takto.app.databinding.SearchInputBinding
@@ -70,6 +71,10 @@ internal class SettingsPage(
         Option(Page.PLAYBACK, R.string.settings_repeat, R.id.settings_repeat_row),
         Option(Page.LOCAL, R.string.settings_refresh, R.id.settings_refresh_row),
         Option(Page.LOCAL, R.string.settings_music_access, R.id.settings_music_access_row),
+        Option(Page.APPEARANCE, R.string.appearance_theme, R.id.appearance_theme_light),
+        Option(Page.APPEARANCE, R.string.appearance_player_style, R.id.appearance_player_classic),
+        Option(Page.APPEARANCE, R.string.appearance_background, R.id.background_carbon),
+        Option(Page.APPEARANCE, R.string.appearance_display, R.id.appearance_keep_screen_on),
         Option(Page.APPEARANCE, R.string.library_appearance_carbon, R.id.background_carbon),
         Option(Page.APPEARANCE, R.string.library_appearance_dominant, R.id.background_dominant),
         Option(Page.APPEARANCE, R.string.library_appearance_gradient, R.id.background_gradient),
@@ -85,7 +90,7 @@ internal class SettingsPage(
     private var clearance = 0
     private var keyboardOverlap = 0
     private var topInset = 0
-    private var scrimColor = context.getColor(R.color.takto_portrait_surface)
+    private var scrimColor = AppThemeSettings.surfaceColor(context)
     private var header: LinearLayout? = null
     private var scrim: TopScrollScrim? = null
     private var scroll: ScrollView? = null
@@ -526,7 +531,7 @@ internal class SettingsPage(
     }
 
     private fun card() = column().apply {
-        background = rounded(0xFF202020.toInt())
+        background = rounded(context.getColor(R.color.settings_card))
         clipToOutline = true
     }
 

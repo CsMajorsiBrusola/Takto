@@ -5,8 +5,6 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.DrawableWrapper
-import android.os.Build
-import android.provider.Settings
 import android.util.AttributeSet
 import android.view.View
 import android.view.animation.DecelerateInterpolator
@@ -14,6 +12,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.withSave
+import com.takto.app.nonessentialAnimationsEnabled
 import com.takto.app.R
 
 /** One position and one animation clock for the selection, icon sizes and label colors. */
@@ -120,5 +119,4 @@ class NavigationPill(context: Context, attrs: AttributeSet) : LinearLayout(conte
     }
 }
 
-internal fun View.pillAnimationsEnabled() = if (Build.VERSION.SDK_INT >= 26) ValueAnimator.areAnimatorsEnabled()
-    else Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
+internal fun View.pillAnimationsEnabled() = context.nonessentialAnimationsEnabled()

@@ -77,7 +77,7 @@ internal class PortraitPlayer(
     private val secondary = ContextCompat.getColor(context, R.color.takto_portrait_secondary)
     private val graphite = ContextCompat.getColor(context, R.color.player_graphite)
     private val champagne = ContextCompat.getColor(context, R.color.player_champagne)
-    private val carbon = ContextCompat.getColor(context, R.color.takto_portrait_surface)
+    private val carbon = AppThemeSettings.surfaceColor(context)
     private val gradient = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(carbon, carbon))
     private val backdrop = NowPlayingBackdrop(gradient, landscape)
     private val classicConstraints = ConstraintSet()
@@ -498,21 +498,33 @@ internal class PortraitPlayer(
         artworkFrame.background = if (immersive) null else
             ContextCompat.getDrawable(context, R.drawable.takto_portrait_artwork)
         artworkFrame.isVisible = !immersive || !landscape
+        val textPrimary = if (immersive) Color.WHITE else primary
+        val textSecondary = if (immersive) 0xffe5dfd0.toInt() else secondary
         trackTitle.textSize = if (immersive) 22f else 25f
+        trackTitle.setTextColor(textPrimary)
+        trackArtist.setTextColor(textSecondary)
+        elapsedTime.setTextColor(textSecondary)
+        totalTime.setTextColor(textSecondary)
+        audioInfo.setTextColor(if (immersive) Color.WHITE else champagne)
+        playerStatus.setTextColor(textSecondary)
         trackTitle.setTypeface(trackTitle.typeface, if (immersive) android.graphics.Typeface.NORMAL
             else android.graphics.Typeface.BOLD)
         val ripple = android.graphics.drawable.RippleDrawable(
-            ColorStateList.valueOf(ColorUtils.setAlphaComponent(primary, 45)), null,
+            ColorStateList.valueOf(ColorUtils.setAlphaComponent(textPrimary, 45)), null,
             android.graphics.drawable.ColorDrawable(Color.WHITE),
         )
         playPause.background = if (immersive) ripple else ContextCompat.getDrawable(context, R.drawable.takto_portrait_play)
-        playPause.imageTintList = ColorStateList.valueOf(if (immersive) primary else carbon)
+        playPause.imageTintList = ColorStateList.valueOf(if (immersive) textPrimary else carbon)
         playPause.scaleType = if (immersive) android.widget.ImageView.ScaleType.CENTER_INSIDE
             else android.widget.ImageView.ScaleType.FIT_CENTER
         playPause.setPadding(dp(if (immersive) 6 else 19), dp(if (immersive) 6 else 19),
             dp(if (immersive) 6 else 19), dp(if (immersive) 6 else 19))
         previousTrack.setImageResource(if (immersive) R.drawable.immersive_previous else R.drawable.takto_portrait_previous)
         nextTrack.setImageResource(if (immersive) R.drawable.immersive_next else R.drawable.takto_portrait_next)
+        listOf(closePlayer, playerOptions, lyrics, audioOutput, queue, shuffle, repeat,
+            previousTrack, nextTrack).forEach { button ->
+            button.imageTintList = ColorStateList.valueOf(textPrimary)
+        }
         if (immersive) {
             for (button in listOf(previousTrack, playPause, nextTrack)) {
                 button.layoutParams = LinearLayout.LayoutParams(0, dp(64), 1f)
@@ -578,9 +590,13 @@ internal class PortraitPlayer(
             rightFraction = 0.78f,
             bottomFraction = 0.96f,
         )
-        val dark = 0xFF111111.toInt()
-        binding.taktoPortraitHeading.setTextColor(if (bright) dark else secondary)
-        binding.taktoPortraitAlbum.setTextColor(if (bright) dark else primary)
+        val contrast = if (immersive) {
+            if (bright) Color.BLACK else Color.WHITE
+        } else {
+            null
+        }
+        binding.taktoPortraitHeading.setTextColor(contrast ?: secondary)
+        binding.taktoPortraitAlbum.setTextColor(contrast ?: primary)
     }
 
     private fun View.setHorizontalMargins(start: Int, end: Int) {
@@ -612,9 +628,9 @@ internal class PortraitPlayer(
     private fun ImageButton.setControlState(available: Boolean, selected: Boolean = false) {
         isEnabled = available
         imageTintList = ColorStateList.valueOf(when {
-            !available -> secondary
+            !available -> if (immersive) 0xffbdbdbd.toInt() else secondary
             selected -> champagne
-            else -> primary
+            else -> if (immersive) Color.WHITE else primary
         })
     }
 

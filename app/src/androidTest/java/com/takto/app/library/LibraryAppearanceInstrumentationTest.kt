@@ -5,14 +5,18 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.drawable.BitmapDrawable
 import android.os.SystemClock
 import android.view.ContextThemeWrapper
 import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
+import android.view.ViewGroup
+import android.widget.ImageView
 import android.widget.LinearLayout
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
+import com.takto.app.AppThemeSettings
 import com.takto.app.MainActivity
 import com.takto.app.R
 import com.takto.app.databinding.LibraryAppearanceBinding
@@ -39,19 +43,24 @@ class LibraryAppearanceInstrumentationTest {
                 binding.root.measure(View.MeasureSpec.makeMeasureSpec(px(width), View.MeasureSpec.EXACTLY),
                     View.MeasureSpec.makeMeasureSpec(px(height), View.MeasureSpec.EXACTLY))
                 binding.root.layout(0, 0, px(width), px(height))
-                val preview = binding.previewGroup
-                val controls = binding.controlGroup
-                assertTrue(binding.previewSurface.width > 0)
-                assertTrue(binding.previewSurface.right <= preview.width)
-                assertTrue(binding.backgroundStyles.right <= controls.width)
-                assertTrue(binding.restoreAppearance.bottom <= controls.height)
+                binding.root.measure(View.MeasureSpec.makeMeasureSpec(px(width), View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(px(height), View.MeasureSpec.EXACTLY))
+                binding.root.layout(0, 0, px(width), px(height))
+                val themeCard = binding.root.findViewById<View>(R.id.appearance_theme_light)
+                val backgroundCard = binding.root.findViewById<View>(R.id.background_carbon)
+                assertTrue(themeCard.width > 0)
+                assertTrue(backgroundCard.width > 0)
+                assertTrue(backgroundCard.right <= binding.appearanceContent.width)
                 if (width < 600) {
                     assertEquals(LinearLayout.VERTICAL, binding.appearanceContent.orientation)
-                    assertTrue(preview.bottom <= controls.top)
+                    assertEquals(4, binding.appearanceContent.childCount)
                 } else {
-                    assertEquals(LinearLayout.HORIZONTAL, binding.appearanceContent.orientation)
-                    assertTrue(preview.right < controls.left)
-                    assertTrue(controls.right <= binding.appearanceContent.width)
+                    assertEquals(1, binding.appearanceContent.childCount)
+                    val columns = binding.appearanceContent.getChildAt(0) as LinearLayout
+                    assertEquals(LinearLayout.HORIZONTAL, columns.orientation)
+                    assertEquals(2, columns.childCount)
+                    assertTrue(columns.getChildAt(0).width > 0)
+                    assertTrue(columns.getChildAt(1).width > 0)
                 }
             }
         }
@@ -65,7 +74,7 @@ class LibraryAppearanceInstrumentationTest {
         val pixels = Bitmap.createBitmap(120, 120, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(pixels)
         val palette = ArtworkPalette(Color.RED, Color.BLUE, Color.GRAY)
-        val carbon = LibraryBackdrop.CARBON_COLOR
+        val carbon = AppThemeSettings.surfaceColor(context)
 
         for (style in LibraryBackgroundStyle.entries) {
             backdrop.show(LibraryAppearance(style, 60), null, animate = false)
@@ -106,11 +115,11 @@ class LibraryAppearanceInstrumentationTest {
                     activity.findViewById<View>(R.id.settings_open_appearance).performClick()
                     val panel = LibraryAppearanceBinding.bind(activity.findViewById(R.id.appearance_settings))
                     assertTrue(panel.root.isShown)
-                    assertFalse(panel.backgroundIntensity.isEnabled)
+                    val intensity = panel.root.findViewById<android.widget.SeekBar>(R.id.background_intensity)
+                    assertFalse(intensity.isEnabled)
                     panel.root.findViewById<View>(R.id.background_dominant).performClick()
-                    assertTrue(panel.backgroundIntensity.isEnabled)
-                    val slider = panel.backgroundIntensity
-                    slider.onKeyDown(KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT))
+                    assertTrue(intensity.isEnabled)
+                    intensity.onKeyDown(KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT))
                     assertEquals(LibraryAppearance(LibraryBackgroundStyle.DOMINANT_COLOR, 40), preferences.load())
                     activity.findViewById<CassetteFlow>(R.id.flow).onFocusedArtwork("test-focused-cover", cover)
                 }
@@ -119,16 +128,10 @@ class LibraryAppearanceInstrumentationTest {
                     var tinted = false
                     scenario.onActivity { activity ->
                         val panel = LibraryAppearanceBinding.bind(activity.findViewById(R.id.appearance_settings))
-                        val surface = panel.previewSurface
-                        val background = surface.background as LibraryBackdrop
-                        background.finishTransition()
-                        if (surface.width > 0 && surface.height > 0) {
-                            val image = Bitmap.createBitmap(surface.width, surface.height, Bitmap.Config.ARGB_8888)
-                            background.draw(Canvas(image))
-                            val pixel = image.getPixel(surface.width / 2, surface.height / 2)
-                            tinted = Color.red(pixel) > Color.green(pixel)
-                            image.recycle()
-                        }
+                        val card = panel.root.findViewById<ViewGroup>(R.id.background_dominant)
+                        val preview = card.getChildAt(0) as ViewGroup
+                        val image = preview.getChildAt(1) as ImageView
+                        tinted = (image.drawable as? BitmapDrawable)?.bitmap === cover
                     }
                     tinted
                 }
@@ -151,12 +154,11 @@ class LibraryAppearanceInstrumentationTest {
                 scenario.onActivity { activity ->
                     val panel = LibraryAppearanceBinding.bind(activity.findViewById(R.id.appearance_settings))
                     assertTrue(panel.root.isShown)
-                    assertEquals(R.id.background_dominant, panel.backgroundStyles.checkedRadioButtonId)
-                    assertEquals(6, panel.backgroundIntensity.progress)
-                    panel.restoreAppearance.performClick()
+                    assertEquals(LibraryBackgroundStyle.DOMINANT_COLOR, preferences.load().style)
+                    assertEquals(6, panel.root.findViewById<android.widget.SeekBar>(R.id.background_intensity).progress)
+                    panel.root.findViewById<View>(R.id.restore_appearance).performClick()
                     assertEquals(LibraryAppearance(), preferences.load())
-                    assertEquals(R.id.background_carbon, panel.backgroundStyles.checkedRadioButtonId)
-                    assertFalse(panel.backgroundIntensity.isEnabled)
+                    assertFalse(panel.root.findViewById<android.widget.SeekBar>(R.id.background_intensity).isEnabled)
                 }
             }
         } finally {

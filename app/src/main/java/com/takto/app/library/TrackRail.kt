@@ -1,13 +1,10 @@
 package com.takto.app.library
 
-import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
-import android.os.Build
-import android.provider.Settings
 import android.util.AttributeSet
 import android.view.KeyEvent
 import android.view.View
@@ -15,6 +12,7 @@ import android.widget.AbsListView
 import android.widget.ListView
 import android.widget.FrameLayout
 import com.takto.app.R
+import com.takto.app.nonessentialAnimationsEnabled
 import com.takto.app.databinding.AlbumTrackBinding
 import com.takto.app.ui.BottomScrollFade
 import kotlin.math.abs
@@ -242,11 +240,7 @@ internal class TrackRail(context: Context, attrs: AttributeSet) : ListView(conte
         return handled
     }
 
-    private fun animationsEnabled() = if (Build.VERSION.SDK_INT >= 26) {
-        ValueAnimator.areAnimatorsEnabled()
-    } else {
-        Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
-    }
+    private fun animationsEnabled() = context.nonessentialAnimationsEnabled()
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         if (rowCount == 0) return super.onKeyDown(keyCode, event)

@@ -26,7 +26,7 @@ internal class NowPlayingSheet(
     private val canExpand: Boolean = true,
 ) {
     val landscape = context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-    val carbon = context.getColor(R.color.takto_portrait_surface)
+    val carbon = AppThemeSettings.surfaceColor(context)
     val ivory = context.getColor(R.color.takto_portrait_primary)
     val champagne = context.getColor(R.color.player_champagne)
     val secondary = ColorUtils.blendARGB(carbon, ivory, .68f)

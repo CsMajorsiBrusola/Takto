@@ -3,6 +3,7 @@ package com.takto.app.library
 import android.animation.ValueAnimator
 import android.util.Log
 import android.os.Bundle
+import android.graphics.drawable.ColorDrawable
 import android.text.format.DateUtils
 import android.view.LayoutInflater
 import android.view.View
@@ -20,6 +21,8 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
 import com.takto.app.ui.pillAnimationsEnabled
+import com.takto.app.AppearanceSettingsPreferences
+import com.takto.app.AppThemeSettings
 import com.takto.app.R
 import com.takto.app.TaktoApplication
 import com.takto.app.databinding.AlbumTrackBinding
@@ -167,6 +170,8 @@ internal class CollectionPresenter(
 
     fun onPlaylistPhoto(uri: android.net.Uri?) = workflows.onPhoto(uri)
 
+    fun refreshTrackDurationPreference() = adapter.notifyDataSetChanged()
+
     private fun syncFlowActive() {
         val enabled = active && ui.browse.isVisible && (!playlistModal || detail != null)
         val deck = destination == Destination.LIBRARY && viewMode == LibraryViewMode.FLOW
@@ -185,6 +190,7 @@ internal class CollectionPresenter(
     private var focusIndex = saved?.getInt("collection.focusIndex") ?: 0
     private val ivory = context.getColor(R.color.takto_portrait_primary)
     private val gold = context.getColor(R.color.player_champagne)
+    private val appearanceSettings = AppearanceSettingsPreferences(context)
     private val global = GlobalSearchPage(context, artwork, scope, insets, saved,
         model::setGlobalSearch, ::openGlobalCollection, { tracks, index ->
             playTracks(tracks, index, null, "global_search")
@@ -204,8 +210,8 @@ internal class CollectionPresenter(
     }
     private val preferredName = PreferredName(context)
     private val homeBackdrop = LibraryBackdrop(context)
-    private val appBackdrop = ui.root.background
-    private val appSurfaceColor = context.getColor(R.color.takto_portrait_surface)
+    private val appBackdrop = ColorDrawable(AppThemeSettings.surfaceColor(context)).also { ui.root.background = it }
+    private val appSurfaceColor = AppThemeSettings.surfaceColor(context)
     private var statusInset = 0
     private val home = HomePage(context, artwork, scope, playback, showPlayer,
         { navigate(Destination.LIBRARY) }, ::openHomeCollection,
@@ -1169,7 +1175,13 @@ internal class CollectionPresenter(
             row.number.text = (track.metadata.trackNumber?.takeIf { trackAlbum?.isPlaylist != true && it > 0 }
                 ?: ordinal).toString()
             bindPlaying(row, track, playback.state.value)
-            row.duration.text = track.durationMs?.takeIf { it > 0 }?.let { DateUtils.formatElapsedTime(it / 1000) }.orEmpty()
+            val showDuration = appearanceSettings.showTrackDuration
+            row.duration.isVisible = showDuration
+            row.duration.updateLayoutParams<LinearLayout.LayoutParams> {
+                width = if (showDuration) context.resources.getDimensionPixelSize(R.dimen.library_track_duration_width) else 0
+            }
+            row.duration.text = if (showDuration) track.durationMs?.takeIf { it > 0 }
+                ?.let { DateUtils.formatElapsedTime(it / 1000) }.orEmpty() else ""
             row.title.setOnClickListener {
                 val displayedPosition = if (visibleTracks.getOrNull(position)?.uri == track.uri) position
                     else visibleTracks.indexOfFirst { it.uri == track.uri }

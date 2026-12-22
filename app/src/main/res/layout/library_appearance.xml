@@ -1,126 +1,13 @@
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:fillViewport="true">
+    android:fillViewport="true"
+    android:scrollbars="none">
 
     <LinearLayout
+        android:id="@+id/appearance_content"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="16dp">
-
-        <LinearLayout
-            android:id="@+id/appearance_content"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:paddingTop="8dp">
-
-            <LinearLayout
-                android:id="@+id/preview_group"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical">
-
-                <TextView
-                    style="@style/CollectionText"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginBottom="8dp"
-                    android:text="@string/library_appearance_preview"
-                    android:textSize="12sp" />
-
-                <FrameLayout
-                    android:id="@+id/preview_surface"
-                    android:layout_width="144dp"
-                    android:layout_height="160dp"
-                    android:layout_gravity="center_horizontal"
-                    android:background="@color/takto_portrait_surface"
-                    android:importantForAccessibility="noHideDescendants" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:id="@+id/control_group"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical">
-
-                <TextView
-                    style="@style/CollectionText"
-                    android:text="@string/library_appearance_style"
-                    android:textSize="12sp" />
-
-                <RadioGroup
-                    android:id="@+id/background_styles"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:background="@drawable/settings_appearance_group"
-                    android:paddingHorizontal="12dp"
-                    android:saveEnabled="false">
-
-                    <androidx.appcompat.widget.AppCompatRadioButton
-                        android:id="@+id/background_carbon"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:minHeight="48dp"
-                        android:textSize="14sp"
-                        android:text="@string/library_appearance_carbon" />
-
-                    <androidx.appcompat.widget.AppCompatRadioButton
-                        android:id="@+id/background_dominant"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:minHeight="48dp"
-                        android:textSize="14sp"
-                        android:text="@string/library_appearance_dominant" />
-
-                    <androidx.appcompat.widget.AppCompatRadioButton
-                        android:id="@+id/background_gradient"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:minHeight="48dp"
-                        android:textSize="14sp"
-                        android:text="@string/library_appearance_gradient" />
-
-                    <androidx.appcompat.widget.AppCompatRadioButton
-                        android:id="@+id/background_glow"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:minHeight="48dp"
-                        android:textSize="14sp"
-                        android:text="@string/library_appearance_glow" />
-                </RadioGroup>
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="24dp">
-
-                    <TextView
-                        style="@style/CollectionText"
-                        android:layout_width="0dp"
-                        android:layout_weight="1"
-                        android:labelFor="@id/background_intensity"
-                        android:text="@string/library_appearance_intensity" />
-
-                    <TextView
-                        android:id="@+id/intensity_value"
-                        style="@style/CollectionText"
-                        android:layout_width="wrap_content"
-                        android:textColor="@color/player_champagne" />
-                </LinearLayout>
-
-                <SeekBar
-                    android:id="@+id/background_intensity"
-                    android:layout_width="match_parent"
-                    android:layout_height="48dp"
-                    android:saveEnabled="false" />
-
-                <Button
-                    android:id="@+id/restore_appearance"
-                    style="@style/CollectionButton"
-                    android:text="@string/library_appearance_reset" />
-            </LinearLayout>
-        </LinearLayout>
-    </LinearLayout>
+        android:padding="16dp" />
 </ScrollView>

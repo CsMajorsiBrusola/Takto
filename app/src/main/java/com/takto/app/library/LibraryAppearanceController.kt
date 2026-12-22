@@ -21,13 +21,11 @@ internal class LibraryAppearanceController(
     private val scope: CoroutineScope,
 ) {
     val deckBackdrop = LibraryBackdrop(ui.root.context)
-    private val previewBackdrop = LibraryBackdrop(ui.root.context)
     private val panel = LibraryAppearancePanel(ui.appearanceSettings, ::changeAppearance)
     private val sampleArtwork by lazy {
         checkNotNull(AppCompatResources.getDrawable(ui.root.context, R.drawable.settings_album_sample))
             .toBitmap(128, 128)
     }
-    private val samplePalette = ArtworkPalette(0xff41586b.toInt(), 0xffd3a575.toInt(), 0xff72696b.toInt())
     private var appearance = model.appearancePreferences.load()
     private var visible = false
     private var browsing = false
@@ -51,7 +49,6 @@ internal class LibraryAppearanceController(
     }
 
     init {
-        panel.previewSurface.background = previewBackdrop
         ui.root.viewTreeObserver.addOnGlobalLayoutListener(layout)
     }
 
@@ -105,7 +102,6 @@ internal class LibraryAppearanceController(
     private fun render() {
         val artwork = model.focusedArtwork
         if (settings) panel.render(appearance, artwork?.bitmap ?: sampleArtwork)
-        if (!visible || !settings) previewBackdrop.show(LibraryAppearance(), null, animate = false)
         if (!visible || (!browsing && !settings)) {
             cancelExtraction()
             nearbyArtwork(emptyList())
@@ -137,7 +133,6 @@ internal class LibraryAppearanceController(
         }
         val colors = palette.takeIf { awaitingArtwork || artwork != null }
         if (browsing) deckBackdrop.show(appearance, colors)
-        if (settings) previewBackdrop.show(appearance, if (artwork == null) samplePalette else colors)
     }
 
     private fun cancelExtraction() {
@@ -151,6 +146,5 @@ internal class LibraryAppearanceController(
         nearbyArtwork(emptyList())
         ui.root.viewTreeObserver.removeOnGlobalLayoutListener(layout)
         deckBackdrop.finishTransition()
-        previewBackdrop.finishTransition()
     }
 }

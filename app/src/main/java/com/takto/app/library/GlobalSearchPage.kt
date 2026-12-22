@@ -15,6 +15,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
 import com.takto.app.R
+import com.takto.app.AppThemeSettings
 import com.takto.app.databinding.SearchInputBinding
 import com.takto.app.playback.LocalArtwork
 import com.takto.app.ui.BottomScrollFade
@@ -115,7 +116,7 @@ internal class GlobalSearchPage(
             if (active) search(request())
             updatePending()
         }
-        setTopEdge(0, context.getColor(R.color.takto_portrait_surface))
+        setTopEdge(0, AppThemeSettings.surfaceColor(context))
         display(null)
     }
 

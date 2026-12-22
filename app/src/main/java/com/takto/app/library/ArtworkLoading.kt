@@ -9,6 +9,7 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.util.AttributeSet
 import android.view.View
+import com.takto.app.nonessentialAnimationsEnabled
 import androidx.appcompat.widget.AppCompatImageView
 import com.takto.app.playback.LocalArtwork
 import kotlinx.coroutines.CoroutineScope
@@ -32,11 +33,13 @@ internal object ArtworkPulse {
         private set
 
     fun durationScale(view: View): Float {
+        if (!view.context.nonessentialAnimationsEnabled()) return 0f
         if (Build.VERSION.SDK_INT >= 26 && !ValueAnimator.areAnimatorsEnabled()) return 0f
         return Settings.Global.getFloat(view.context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
     }
 
     fun watch(view: View) {
+        if (!view.context.nonessentialAnimationsEnabled()) return
         if (targets.add(view) && !clock.isStarted) clock.start()
     }
 

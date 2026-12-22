@@ -7,11 +7,12 @@ import android.graphics.Paint
 import android.graphics.Shader
 import android.view.View
 import androidx.core.graphics.ColorUtils
+import com.takto.app.AppThemeSettings
 
 /** A non-interactive fade behind persistent controls and system status icons. */
 internal class TopScrollScrim(context: Context) : View(context) {
     private val paint = Paint()
-    private var tint = 0xff111111.toInt()
+    private var tint = AppThemeSettings.surfaceColor(context)
 
     init {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO

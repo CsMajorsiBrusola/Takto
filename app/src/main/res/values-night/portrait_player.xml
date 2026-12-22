@@ -1,0 +1,9 @@
+<resources>
+    <color name="takto_portrait_surface">#111111</color>
+    <color name="takto_portrait_primary">#E5DFD0</color>
+    <color name="takto_portrait_secondary">#BFE5DFD0</color>
+    <color name="takto_portrait_inactive">@color/player_graphite</color>
+    <color name="takto_portrait_track">@color/player_graphite</color>
+    <color name="takto_portrait_fallback">@color/player_graphite</color>
+    <color name="takto_portrait_ripple">#26E5DFD0</color>
+</resources>
