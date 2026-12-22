@@ -276,7 +276,7 @@ internal class LibraryAppearancePanel(
     private fun playerCard(immersive: Boolean, title: Int, subtitle: Int): Card {
         val preview = playerPreview(immersive)
         val name = label(title, 12f).apply { setTypeface(typeface, android.graphics.Typeface.BOLD) }
-        val marker = label(0, 12f, champagne).apply { text = "✓"; visibility = View.INVISIBLE }
+        val marker = label(12f, champagne).apply { text = "✓"; visibility = View.INVISIBLE }
         val nameRow = LinearLayout(context).apply {
             gravity = Gravity.CENTER
             addView(name)
