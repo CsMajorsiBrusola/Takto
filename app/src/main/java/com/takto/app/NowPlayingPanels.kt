@@ -33,7 +33,6 @@ internal class NowPlayingPanels(
 
     fun options(mediaId: String?, title: String?, artist: String?, actions: List<NowPlayingAction>) {
         val sheet = NowPlayingSheet(context, sideWidthDp = 340)
-        sheet.setSurface(context.getColor(R.color.player_graphite))
         if (mediaId != null) {
             val header = LinearLayout(context).apply {
                 gravity = Gravity.CENTER_VERTICAL
