@@ -13,7 +13,6 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
-import androidx.appcompat.app.AlertDialog
 import androidx.core.net.toUri
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -24,7 +23,6 @@ import com.takto.app.ui.pillAnimationsEnabled
 import com.takto.app.R
 import com.takto.app.TaktoApplication
 import com.takto.app.databinding.AlbumTrackBinding
-import com.takto.app.databinding.LibraryBrowseControlsBinding
 import com.takto.app.databinding.ScreenLibraryBinding
 import com.takto.app.playback.LocalArtwork
 import com.takto.app.playback.PlaybackConnection
@@ -187,15 +185,6 @@ internal class CollectionPresenter(
     private var focusIndex = saved?.getInt("collection.focusIndex") ?: 0
     private val ivory = context.getColor(R.color.takto_portrait_primary)
     private val gold = context.getColor(R.color.player_champagne)
-    private val filters = LibraryBrowseControlsBinding.inflate(inflater)
-    private val controls = LibraryBrowseControls(filters, model::setBrowseOptions)
-    private val dialog = AlertDialog.Builder(context, R.style.CollectionDialog)
-        .setTitle(R.string.collection_filters)
-        .setView(filters.root)
-        .setPositiveButton(android.R.string.ok, null)
-        .setNegativeButton(R.string.collection_reset) { _, _ -> reset() }
-        .create()
-
     private val global = GlobalSearchPage(context, artwork, scope, insets, saved,
         model::setGlobalSearch, ::openGlobalCollection, { tracks, index ->
             playTracks(tracks, index, null, "global_search")
@@ -205,7 +194,6 @@ internal class CollectionPresenter(
         ui.appearanceSettings.root.also { ui.root.removeView(it) },
         refresh,
         { model.state.value.hasPermission },
-        { dialog.show() },
         playback,
         saved,
     )
@@ -491,12 +479,6 @@ internal class CollectionPresenter(
     }
 
     init {
-        filters.libraryQuery.isVisible = false
-        (filters.librarySort.parent as LinearLayout).orientation = LinearLayout.VERTICAL
-        for (button in listOf(filters.librarySort, filters.libraryArtistFilter, filters.libraryAlbumFilter)) {
-            button.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            button.setTextColor(ivory)
-        }
         ui.trackList.adapter = adapter
         ui.trackAlbumTitle.marqueeAfterLastLine = true
         ui.trackArtwork.onMetadataBrightChanged = { _ ->
@@ -958,7 +940,6 @@ internal class CollectionPresenter(
             }
             return
         }
-        controls.render(state)
         syncRefreshButton(state.isLoading)
         val ready = state.hasPermission && !state.browse.isUpdating && !state.isLoading
         val catalog = model.catalog.value ?: return

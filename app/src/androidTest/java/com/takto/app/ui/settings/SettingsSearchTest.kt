@@ -31,7 +31,7 @@ class SettingsSearchTest {
                 val context = ContextThemeWrapper(
                     instrumentation.targetContext.createConfigurationContext(configuration), R.style.Theme_Takto,
                 )
-                val page = SettingsPage(context, ScrollView(context), {}, { true }, {},
+                val page = SettingsPage(context, ScrollView(context), {}, { true },
                     PlaybackConnection(context), null)
                 fun dp(value: Int) = (value * context.resources.displayMetrics.density).roundToInt()
                 page.measure(View.MeasureSpec.makeMeasureSpec(dp(width), View.MeasureSpec.EXACTLY),
@@ -40,6 +40,11 @@ class SettingsSearchTest {
 
                 fun hasLabel(resource: Int): Boolean {
                     val text = context.getString(resource)
+                    val matches = ArrayList<View>()
+                    page.findViewsWithText(matches, text, View.FIND_VIEWS_WITH_TEXT)
+                    return matches.filterIsInstance<TextView>().any { it.text.toString() == text }
+                }
+                fun hasText(text: String): Boolean {
                     val matches = ArrayList<View>()
                     page.findViewsWithText(matches, text, View.FIND_VIEWS_WITH_TEXT)
                     return matches.filterIsInstance<TextView>().any { it.text.toString() == text }
@@ -54,6 +59,9 @@ class SettingsSearchTest {
                 assertEquals(EditorInfo.IME_ACTION_SEARCH, field.imeOptions and EditorInfo.IME_MASK_ACTION)
                 assertEquals(View.GONE, clear.visibility)
                 assertTrue(hasLabel(R.string.settings_music))
+                assertFalse(hasText("Performance"))
+                assertFalse(hasText("Cassette Customization"))
+                assertFalse(hasText("Filter and sort"))
 
                 field.setText(context.getString(R.string.settings_repeat))
                 assertEquals(View.VISIBLE, clear.visibility)
@@ -64,6 +72,10 @@ class SettingsSearchTest {
                 assertEquals("", field.text.toString())
                 assertEquals(View.GONE, clear.visibility)
                 assertTrue(hasLabel(R.string.settings_music))
+
+                field.setText("Filter and sort")
+                assertTrue(hasLabel(R.string.settings_no_results))
+                assertFalse(hasText("Filter and sort"))
             }
         }
     }

@@ -43,7 +43,6 @@ internal class SettingsPage(
     private val appearance: View,
     private val refresh: () -> Unit,
     private val hasPermission: () -> Boolean,
-    private val browseFilters: () -> Unit,
     private val playback: PlaybackConnection,
     saved: Bundle?,
 ) : FrameLayout(context) {
@@ -51,7 +50,6 @@ internal class SettingsPage(
         PLAYBACK(R.string.settings_playback, R.drawable.ic_player_next),
         LOCAL(R.string.settings_local_music, R.drawable.ic_settings_music),
         APPEARANCE(R.string.settings_appearance, R.drawable.ic_settings_palette),
-        PERFORMANCE(R.string.settings_performance, R.drawable.ic_settings_speed),
         ABOUT(R.string.settings_about, R.drawable.ic_settings_info),
         GUIDE(R.string.settings_getting_started, R.drawable.ic_settings_book),
         PRIVACY(R.string.settings_privacy, R.drawable.ic_settings_shield),
@@ -64,7 +62,6 @@ internal class SettingsPage(
     private val groups = listOf(
         R.string.settings_music to listOf(Page.PLAYBACK, Page.LOCAL),
         R.string.settings_personalization to listOf(Page.APPEARANCE),
-        R.string.settings_system to listOf(Page.PERFORMANCE),
         R.string.settings_legal to listOf(Page.ABOUT, Page.GUIDE, Page.PRIVACY, Page.TERMS, Page.LICENSES),
     )
     private val options = listOf(
@@ -73,7 +70,6 @@ internal class SettingsPage(
         Option(Page.PLAYBACK, R.string.settings_repeat, R.id.settings_repeat_row),
         Option(Page.LOCAL, R.string.settings_refresh, R.id.settings_refresh_row),
         Option(Page.LOCAL, R.string.settings_music_access, R.id.settings_music_access_row),
-        Option(Page.LOCAL, R.string.collection_filters, R.id.settings_filters_row),
         Option(Page.APPEARANCE, R.string.library_appearance_carbon, R.id.background_carbon),
         Option(Page.APPEARANCE, R.string.library_appearance_dominant, R.id.background_dominant),
         Option(Page.APPEARANCE, R.string.library_appearance_gradient, R.id.background_gradient),
@@ -419,9 +415,7 @@ internal class SettingsPage(
                         subtitle = R.string.settings_music_denied, onSubtitle = { permissionStatus = it }) {
                         context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
                     }.apply { id = R.id.settings_music_access_row })
-                    append(row(R.string.collection_filters, R.drawable.ic_nav_settings, action = browseFilters).apply { id = R.id.settings_filters_row })
                 }
-                Page.PERFORMANCE -> append(note(R.string.settings_performance_summary))
                 Page.ABOUT -> {
                     append(note(R.string.settings_brand, R.string.settings_tagline))
                     append(label(0, 12f, champagne).apply {

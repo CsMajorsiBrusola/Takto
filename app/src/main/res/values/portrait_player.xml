@@ -12,8 +12,6 @@
     <string name="takto_portrait_songs">Songs</string>
     <string name="takto_portrait_empty_artist">—</string>
     <string name="takto_portrait_options">Player options</string>
-    <string name="takto_portrait_cassette">Cassette Mode</string>
-    <string name="takto_portrait_cassette_unavailable">Cassette Mode is unavailable</string>
     <string name="takto_portrait_add_favorite">Add to favorites</string>
     <string name="takto_portrait_sound_settings">Sound settings</string>
     <string name="takto_portrait_source_specs">Source file</string>

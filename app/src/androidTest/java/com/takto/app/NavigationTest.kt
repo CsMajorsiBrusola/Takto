@@ -185,7 +185,7 @@ class NavigationTest {
             val context = ContextThemeWrapper(
                 instrumentation.targetContext.createConfigurationContext(configuration), R.style.Theme_Takto,
             )
-            val page = SettingsPage(context, ScrollView(context), {}, { true }, {},
+            val page = SettingsPage(context, ScrollView(context), {}, { true },
                 PlaybackConnection(context), null)
             val density = context.resources.displayMetrics.density
             val width = (840 * density).roundToInt()
@@ -203,9 +203,9 @@ class NavigationTest {
                 return Rect(0, 0, label.width, label.height).also { page.offsetDescendantRectToMyCoords(label, it) }
             }
             val music = labelBounds(R.string.settings_music)
-            val system = labelBounds(R.string.settings_system)
-            assertEquals(music.top, system.top)
-            assertTrue(music.left < system.left)
+            val legal = labelBounds(R.string.settings_legal)
+            assertEquals(music.top, legal.top)
+            assertTrue(music.left < legal.left)
             assertTrue(labelBounds(R.string.personalization_name).top < height)
         }
     }

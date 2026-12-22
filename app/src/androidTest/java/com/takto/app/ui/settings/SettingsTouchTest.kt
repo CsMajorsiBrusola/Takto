@@ -30,7 +30,7 @@ class SettingsTouchTest {
                 }
                 val context = ContextThemeWrapper(instrumentation.targetContext.createConfigurationContext(config), R.style.Theme_Takto)
                 fun dp(n: Int) = (n * context.resources.displayMetrics.density).roundToInt()
-                val page = SettingsPage(context, ScrollView(context), {}, { true }, {}, PlaybackConnection(context), null)
+                val page = SettingsPage(context, ScrollView(context), {}, { true }, PlaybackConnection(context), null)
                 page.setFooterClearance(dp(900))
                 fun layout() {
                     page.measure(View.MeasureSpec.makeMeasureSpec(dp(width), View.MeasureSpec.EXACTLY),

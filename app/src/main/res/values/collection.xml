@@ -8,7 +8,6 @@
     <string name="collection">Library</string>
     <string name="unknown_album">Unknown album</string>
     <string name="various_artists">Various artists</string>
-    <string name="collection_filters">Filter and sort</string>
     <string name="library_refresh_complete">Library refreshed</string>
     <string name="library_refresh_failed">Couldn’t refresh library</string>
     <string name="collection_search">Albums, artists, songs</string>

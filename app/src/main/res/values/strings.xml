@@ -27,8 +27,6 @@
     <string name="repeat_one">Repeat one</string>
     <string name="lyrics">Lyrics</string>
     <string name="queue">Queue</string>
-    <string name="cassette_hint">Rotate for cassette mode</string>
-    <string name="cassette_hint_accessibility">Rotate for cassette mode. Coming later.</string>
     <string name="coming_later">Coming later</string>
     <string name="seek_position">Playback position</string>
     <string name="unknown_duration">–:––</string>

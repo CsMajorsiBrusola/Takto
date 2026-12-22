@@ -1,18 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="library_browse_search_hint">Search tracks</string>
-    <string name="library_browse_sort_label">Sort: %1$s</string>
-    <string name="library_browse_artist_label">Artist: %1$s</string>
-    <string name="library_browse_album_label">Album: %1$s</string>
-    <string name="library_browse_all_artists">All artists</string>
-    <string name="library_browse_all_albums">All albums</string>
-    <string name="library_browse_sort_default">Library order</string>
-    <string name="library_browse_sort_title_ascending">Title A–Z</string>
-    <string name="library_browse_sort_title_descending">Title Z–A</string>
-    <string name="library_browse_sort_artist_ascending">Artist A–Z</string>
-    <string name="library_browse_sort_artist_descending">Artist Z–A</string>
-    <string name="library_browse_sort_album_ascending">Album A–Z</string>
-    <string name="library_browse_sort_album_descending">Album Z–A</string>
-    <string name="library_browse_unavailable">Unavailable</string>
     <string name="library_browse_no_results">No tracks match your search or filters.</string>
 </resources>
