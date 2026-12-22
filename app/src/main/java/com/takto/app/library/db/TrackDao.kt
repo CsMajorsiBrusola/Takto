@@ -27,6 +27,32 @@ internal abstract class TrackDao {
     @Query("SELECT * FROM tracks ORDER BY indexed_title COLLATE NOCASE, mediaStoreId, volume")
     abstract suspend fun getAll(): List<TrackEntity>
 
+    @Query("""
+        SELECT * FROM tracks
+        WHERE id IN (
+            SELECT id FROM tracks
+            WHERE (contentUri LIKE 'content://%' OR contentUri LIKE 'file://%')
+                AND (:excludedUri IS NULL OR contentUri != :excludedUri)
+            ORDER BY RANDOM()
+            LIMIT :limit
+        )
+    """)
+    abstract suspend fun randomLocalCandidates(excludedUri: String?, limit: Int): List<TrackEntity>
+
+    @Query("""
+        SELECT * FROM tracks
+        WHERE id > :afterId
+            AND (contentUri LIKE 'content://%' OR contentUri LIKE 'file://%')
+            AND (:excludedUri IS NULL OR contentUri != :excludedUri)
+        ORDER BY id
+        LIMIT :limit
+    """)
+    abstract suspend fun localCandidatePage(
+        excludedUri: String?,
+        afterId: Long,
+        limit: Int,
+    ): List<TrackEntity>
+
     @Query("SELECT * FROM tracks ORDER BY indexed_title COLLATE NOCASE, mediaStoreId, volume")
     abstract fun observeAll(): Flow<List<TrackEntity>>
 

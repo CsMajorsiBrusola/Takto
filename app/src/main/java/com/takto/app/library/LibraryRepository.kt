@@ -1,10 +1,13 @@
 package com.takto.app.library
 
+import android.content.ContentResolver
 import android.os.SystemClock
 import android.util.Log
 import com.takto.app.BuildConfig
 import com.takto.app.library.db.TrackDao
 import com.takto.app.library.db.TrackEntity
+import java.io.IOException
+import java.lang.ref.WeakReference
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -33,6 +36,74 @@ internal class LibraryRepository(
     private val scanner: LibrarySource,
 ) {
     private val scanLock = Mutex()
+    private val suggestionLock = Mutex()
+    private var suggestion: Track? = null
+    private var suggestionCatalog: WeakReference<List<Track>>? = null
+
+    suspend fun sessionSuggestion(
+        contentResolver: ContentResolver,
+        catalog: List<Track>,
+        unavailable: Track? = null,
+    ): Track? = suggestionLock.withLock {
+        if (unavailable == null && suggestionCatalog?.get() === catalog) return@withLock suggestion
+        val retained = suggestion
+        val excluded = unavailable?.uri
+        val retainedInCatalog = retained?.takeUnless { it.uri == excluded }?.let { track ->
+            catalog.firstOrNull { it.uri == track.uri && it.volume == track.volume }
+        }
+        suggestion = when {
+            catalog.isEmpty() -> null
+            retainedInCatalog != null && isSuggestionPlayable(contentResolver, retainedInCatalog) -> retainedInCatalog
+            else -> findSuggestion(contentResolver, catalog, excluded?.toString())
+        }
+        suggestionCatalog = WeakReference(catalog)
+        suggestion
+    }
+
+    suspend fun isSuggestionPlayable(contentResolver: ContentResolver, track: Track): Boolean =
+        withContext(Dispatchers.IO) { canReadSuggestion(contentResolver, track) }
+
+    private suspend fun findSuggestion(
+        contentResolver: ContentResolver,
+        catalog: List<Track>,
+        excludedUri: String?,
+    ): Track? =
+        withContext(Dispatchers.IO) {
+            val scanContext = currentCoroutineContext()
+            val sample = trackDao.randomLocalCandidates(excludedUri, limit = 16)
+            fun firstReadable(rows: List<TrackEntity>, checkedIds: Set<Long>): Track? {
+                for (row in rows) {
+                    scanContext.ensureActive()
+                    if (row.id in checkedIds) continue
+                    val candidate = row.toTrack()
+                    if (!canReadSuggestion(contentResolver, candidate)) continue
+                    catalog.firstOrNull { it.volume == candidate.volume && it.uri == candidate.uri }
+                        ?.let { return it }
+                }
+                return null
+            }
+            firstReadable(sample.shuffled(), emptySet())?.let { return@withContext it }
+            if (sample.size < 16) return@withContext null
+
+            val sampledIds = sample.mapTo(HashSet()) { it.id }
+            var afterId = Long.MIN_VALUE
+            do {
+                val page = trackDao.localCandidatePage(excludedUri, afterId, limit = 32)
+                firstReadable(page, sampledIds)?.let { return@withContext it }
+                afterId = page.lastOrNull()?.id ?: break
+            } while (page.size == 32)
+            null
+        }
+
+    private fun canReadSuggestion(contentResolver: ContentResolver, track: Track): Boolean = try {
+        contentResolver.openAssetFileDescriptor(track.uri, "r")?.use { it.length != 0L } ?: false
+    } catch (_: IOException) {
+        false
+    } catch (_: SecurityException) {
+        false
+    } catch (_: IllegalArgumentException) {
+        false
+    }
 
     suspend fun cachedMetadata(track: Track): TrackEntity? {
         val id = track.uri.lastPathSegment?.toLongOrNull() ?: return null

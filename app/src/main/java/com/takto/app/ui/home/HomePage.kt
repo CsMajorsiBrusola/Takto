@@ -61,6 +61,7 @@ internal class HomePage(
     private val openAdded: (List<Track>) -> Unit,
     saved: Bundle?,
     private val onManageLibrary: () -> Unit = openLibrary,
+    private val onPlaySuggestion: (Track) -> Unit = {},
 ) : FrameLayout(context) {
     private val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     private val compact = landscape && resources.configuration.screenHeightDp < 390
@@ -219,6 +220,7 @@ internal class HomePage(
     private var recent: List<Album>? = null
     private var added: List<Track> = emptyList()
     private var rediscover: Album? = null
+    private var suggestion: Track? = null
     private var historyLoading: Boolean? = null
     private var historyUnavailable = false
     private var addedLoading: Boolean? = null
@@ -556,10 +558,13 @@ internal class HomePage(
         hasMoreAdded: Boolean = false,
         addedUnavailable: Boolean = false,
         historyUnavailable: Boolean = false,
+        suggestedTrack: Track? = null,
     ) {
-        recentSlot.isVisible = recent.isNotEmpty() || historyLoading
-        rediscoverSlot.isVisible = rediscover != null || historyLoading
-        val historyChanged = this.historyLoading != historyLoading || this.historyUnavailable != historyUnavailable
+        val suggestion = suggestedTrack.takeIf { rediscover == null }
+        recentSlot.isVisible = recent.isNotEmpty()
+        rediscoverSlot.isVisible = rediscover != null || suggestion != null || historyLoading
+        val loadingChanged = this.historyLoading != historyLoading
+        val historyChanged = loadingChanged || this.historyUnavailable != historyUnavailable
         this.historyLoading = historyLoading
         this.historyUnavailable = historyUnavailable
         if (this.recent != recent || (historyChanged && recent.isEmpty())) {
@@ -577,15 +582,20 @@ internal class HomePage(
             }
             restoreRecent = if (recentScroll != null) 0 else offset
         }
-        if (this.rediscover != rediscover || (historyChanged && rediscover == null)) {
+        if (this.rediscover != rediscover || this.suggestion != suggestion ||
+            (loadingChanged && rediscover == null && suggestion == null)) {
             this.rediscover = rediscover
+            this.suggestion = suggestion
             pendingRediscover = null
             rediscoverSlot.removeAllViews()
             if (rediscover != null) {
                 heading(rediscoverSlot, R.string.home_rediscover, R.string.home_rediscover_subtitle)
                 rediscoverSlot.addView(featured(rediscover))
+            } else if (suggestion != null) {
+                heading(rediscoverSlot, R.string.home_something_to_listen_to, 0)
+                rediscoverSlot.addView(featuredSuggestion(suggestion))
             } else if (historyLoading) {
-                heading(rediscoverSlot, R.string.home_rediscover, R.string.home_rediscover_subtitle)
+                heading(rediscoverSlot, R.string.home_something_to_listen_to, 0)
                 pendingRediscover = pendingRow(rediscoverSlot, 54, 70)
             }
         }
@@ -599,7 +609,7 @@ internal class HomePage(
         }
         seeAllAdded?.isVisible = hasMoreAdded
         syncSkeletonPulse()
-        if (restoreScroll > 0 && (recent.isNotEmpty() || rediscover != null || added.isNotEmpty())) {
+        if (restoreScroll > 0 && (recent.isNotEmpty() || rediscover != null || suggestion != null || added.isNotEmpty())) {
             scroll.doOnNextLayout {
                 scroll.scrollTo(0, restoreScroll)
                 restoreScroll = 0
@@ -871,22 +881,58 @@ internal class HomePage(
         }, LinearLayout.LayoutParams(dp(48), dp(48)))
     }
 
-    private fun featured(album: Album) = LinearLayout(context).apply {
+    private fun featured(album: Album) = featuredRow(
+        albumImage(album), albumTitle(album), albumArtist(album), action = {
+            addView(ImageView(context).apply {
+                alpha = .8f
+                rotation = if (layoutDirection == View.LAYOUT_DIRECTION_RTL) 90f else -90f
+                setImageResource(R.drawable.ic_player_chevron)
+                importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+            }, LinearLayout.LayoutParams(dp(18), dp(18)))
+        },
+    ) { openCollection(album) }
+
+    private fun featuredSuggestion(track: Track): LinearLayout {
+        val cover = image(10).apply {
+            bind(scope, R.drawable.ic_player_cassette) { size -> artwork.lookup(track.uri, size) }
+        }
+        return featuredRow(cover, track.metadata.title ?: context.getString(R.string.unknown_track),
+            track.metadata.artist ?: context.getString(R.string.unknown_artist),
+            caption = R.string.home_from_collection,
+            action = {
+                addView(ImageButton(context).apply {
+                    background = AppCompatResources.getDrawable(context, R.drawable.bg_player_play)
+                    imageTintList = ColorStateList.valueOf(carbon)
+                    setImageResource(R.drawable.ic_player_play)
+                    contentDescription = context.getString(R.string.home_play)
+                    setOnClickListener { onPlaySuggestion(track) }
+                }, LinearLayout.LayoutParams(dp(48), dp(48)))
+            },
+        ) { onPlaySuggestion(track) }
+    }
+
+    private fun featuredRow(
+        cover: View,
+        title: CharSequence,
+        artist: CharSequence,
+        caption: Int = 0,
+        action: LinearLayout.() -> Unit,
+        onClick: () -> Unit,
+    ) = LinearLayout(context).apply {
         gravity = Gravity.CENTER_VERTICAL
         background = rounded(graphite, 15)
         setPadding(dp(8), dp(8), dp(12), dp(8))
-        setOnClickListener { openCollection(album) }
-        addView(albumImage(album), LinearLayout.LayoutParams(dp(54), dp(54)))
+        setOnClickListener { onClick() }
+        addView(cover, LinearLayout.LayoutParams(dp(54), dp(54)))
         addView(column().apply {
-            addView(label(13f, bold = true).apply { text = albumTitle(album) })
-            addView(label(11f).apply { text = albumArtist(album) })
+            if (caption != 0) addView(label(9f, gold, true).apply {
+                setText(caption)
+                letterSpacing = .11f
+            })
+            addView(label(13f, bold = true).apply { text = title })
+            addView(label(11f).apply { text = artist })
         }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(9) })
-        addView(ImageView(context).apply {
-            alpha = .8f
-            rotation = if (layoutDirection == View.LAYOUT_DIRECTION_RTL) 90f else -90f
-            setImageResource(R.drawable.ic_player_chevron)
-            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-        }, LinearLayout.LayoutParams(dp(18), dp(18)))
+        action()
         layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) }
     }
 

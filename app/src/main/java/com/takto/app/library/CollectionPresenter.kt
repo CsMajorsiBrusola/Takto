@@ -167,6 +167,7 @@ internal class CollectionPresenter(
         onAddedActions = songActions::show,
         openAdded = { observeRecentlyAdded(open = true) },
         saved = saved,
+        onPlaySuggestion = ::playHomeSuggestion,
     ).apply {
         onPlaybackPalette = { id, bitmap ->
             homeCover = FocusedLibraryArtwork(id, bitmap)
@@ -181,6 +182,9 @@ internal class CollectionPresenter(
     private var homeJob: Job? = null
     private var addedDetailJob: Job? = null
     private var homeCollections = HomeCollections()
+    private var homeSuggestion: Track? = null
+    private var homeSuggestionPlayback: Job? = null
+    private val homeRepository by lazy { (context.applicationContext as TaktoApplication).libraryRepository }
     private var homeHistoryReady = false
     private var homeHistoryUnavailable = false
     private val homeHistory by lazy {
@@ -257,13 +261,14 @@ internal class CollectionPresenter(
             homeCollections.recent.takeIf { ready }.orEmpty(),
             homeCollections.rediscover.takeIf { ready },
             preview?.tracks.orEmpty(),
-            historyLoading = !homeHistoryReady && state.hasPermission && !state.hasError,
+            historyLoading = state.hasPermission && !state.hasError && (!homeHistoryReady || firstScan),
             addedLoading = state.hasPermission && !state.hasError && preview?.unavailable != true &&
                 (preview == null || (preview.tracks.isEmpty() && firstScan)),
             hasMoreAdded = preview?.hasMore == true,
             addedUnavailable = !state.hasPermission || preview?.unavailable == true ||
                 (state.hasError && preview?.tracks.isNullOrEmpty()),
             historyUnavailable = homeHistoryUnavailable || !state.hasPermission || (state.hasError && !ready),
+            suggestedTrack = homeSuggestion?.takeIf { ready && state.containsSuggestion(it) },
         )
     }
 
@@ -274,6 +279,8 @@ internal class CollectionPresenter(
         if (!visible || !active) {
             homeJob?.cancel()
             homeJob = null
+            homeSuggestionPlayback?.cancel()
+            homeSuggestionPlayback = null
             homePaletteJob?.cancel()
             homePaletteJob = null
             if (homePalette == null) homePaletteId = null
@@ -304,6 +311,8 @@ internal class CollectionPresenter(
             val library = model.state.distinctUntilChanged { previous, next ->
                 previous.fullAlbumIndex === next.fullAlbumIndex &&
                     previous.tracks === next.tracks && previous.hasPermission == next.hasPermission &&
+                    previous.isLoading == next.isLoading && previous.browse.isUpdating == next.browse.isUpdating &&
+                    previous.hasError == next.hasError &&
                     previous.playlists == next.playlists && previous.likedSongUris == next.likedSongUris
             }
             val day = clock.map { now ->
@@ -320,19 +329,56 @@ internal class CollectionPresenter(
                 val collections = withContext(Dispatchers.Default) {
                     model.homeCollectionSelector.select(state, playlists, recent.getOrNull().orEmpty(), current, epochDay)
                 }
-                Triple(collections, state.fullAlbumIndex != null, recent.isFailure)
-            }.distinctUntilChanged().collect { (sections, ready, unavailable) ->
-                val playbackCardChanged = homeHistoryReady != (ready || unavailable) ||
+                val ready = state.hasPermission && state.fullAlbumIndex != null &&
+                    !state.isLoading && !state.browse.isUpdating && !state.hasError
+                val suggestion = if (ready && collections.rediscover == null && state.tracks.isNotEmpty()) {
+                    findHomeSuggestion(state)
+                } else null
+                Triple(collections to suggestion, ready, recent.isFailure)
+            }.distinctUntilChanged().collect { (content, ready, unavailable) ->
+                val (sections, suggestion) = content
+                val historyReady = ready || unavailable || (homeHistoryReady && model.state.value.hasPermission)
+                val playbackCardChanged = homeHistoryReady != historyReady ||
                     homeHistoryUnavailable != unavailable ||
                     homeCollections.hasListeningHistory != sections.hasListeningHistory
                 homeCollections = sections
-                homeHistoryReady = ready || unavailable
+                if (ready) homeSuggestion = suggestion
+                homeHistoryReady = historyReady
                 homeHistoryUnavailable = unavailable
                 if (playbackCardChanged) renderHomePlayback(playback.state.value)
                 renderHomeSections(model.state.value)
             }
         }
     }
+
+    private suspend fun findHomeSuggestion(state: LibraryState, unavailable: Track? = null): Track? =
+        try {
+            homeRepository.sessionSuggestion(context.contentResolver, state.tracks, unavailable)
+        } catch (error: kotlinx.coroutines.CancellationException) {
+            throw error
+        } catch (error: RuntimeException) {
+            Log.w("HomeCollections", "Could not choose a local track", error)
+            null
+        }
+
+    private fun playHomeSuggestion(track: Track) {
+        if (homeSuggestionPlayback?.isActive == true) return
+        homeSuggestionPlayback = scope.launch {
+            if (model.state.value.containsSuggestion(track) &&
+                homeRepository.isSuggestionPlayable(context.contentResolver, track) &&
+                model.state.value.containsSuggestion(track)) {
+                playTracks(listOf(track), 0, false, "home_suggestion")
+                return@launch
+            }
+            val state = model.state.value
+            homeSuggestion = findHomeSuggestion(state, unavailable = track)
+            renderHomeSections(state)
+            Toast.makeText(context, R.string.playback_error, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun LibraryState.containsSuggestion(track: Track): Boolean =
+        hasPermission && tracks.any { it.uri == track.uri && it.volume == track.volume }
 
     private fun updateHomeBackdrop(player: PlaybackState) {
         if (!active || !homeSlot.isVisible) return
