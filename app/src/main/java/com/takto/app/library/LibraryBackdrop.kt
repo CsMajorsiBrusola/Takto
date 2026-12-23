@@ -40,7 +40,12 @@ internal class LibraryBackdrop(private val context: Context) : Drawable() {
             else -> target.first
         }
 
-    fun show(appearance: LibraryAppearance, palette: ArtworkPalette?, animate: Boolean = true) {
+    fun show(
+        appearance: LibraryAppearance,
+        palette: ArtworkPalette?,
+        animate: Boolean = true,
+        transitionDurationMs: Long = 175L,
+    ) {
         val next = surface(appearance, palette)
         if (next == target) {
             if (!animate) finishTransition()
@@ -63,7 +68,7 @@ internal class LibraryBackdrop(private val context: Context) : Drawable() {
         progress = 0f
         updateShaders()
         animator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 175L
+            duration = transitionDurationMs
             addUpdateListener {
                 progress = it.animatedValue as Float
                 invalidateSelf()

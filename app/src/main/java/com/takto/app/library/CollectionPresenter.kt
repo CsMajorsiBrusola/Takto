@@ -97,7 +97,7 @@ internal class CollectionPresenter(
     private var lastLibrary: LibraryState? = null
     private var lastPlayer: PlaybackState? = null
     private var active = false
-    private val appearance = LibraryAppearanceController(ui, model, scope)
+    private val appearance = LibraryAppearanceController(ui, model, scope, ::syncAdaptiveInsets)
     private val trackMotion = TrackSelectionMotion(ui, ::syncBack)
     private var playlistModal = false
     private var singerKey = saved?.getString("collection.singer")
@@ -175,14 +175,20 @@ internal class CollectionPresenter(
     private fun syncFlowActive() {
         val enabled = active && ui.browse.isVisible && (!playlistModal || detail != null)
         val deck = destination == Destination.LIBRARY && viewMode == LibraryViewMode.FLOW
-        appearance.show(active, deck && ui.browse.isVisible, destination == Destination.SETTINGS,
+        val libraryBrowse = destination == Destination.LIBRARY && detail == null && ui.browse.isVisible
+        val adaptive = destination == Destination.SETTINGS ||
+            (destination == Destination.SEARCH && detail == null) ||
+            (libraryBrowse && viewMode != LibraryViewMode.FLOW)
+        appearance.show(active, deck && ui.browse.isVisible, destination == Destination.SETTINGS, adaptive,
             if (detail != null) ui.trackAnchor else null)
         val backdrop = when {
             homeSlot.isVisible -> homeBackdrop
             deck -> appearance.deckBackdrop
+            adaptive -> appearance.adaptiveBackdrop
             else -> appBackdrop
         }
         if (ui.root.background !== backdrop) ui.root.background = backdrop
+        syncAdaptiveInsets()
         ui.flow.setActive(enabled && browseList == null)
         ui.title.suspendScroll(!enabled || ui.flow.isScrolling)
         ui.artist.suspendScroll(!enabled || ui.flow.isScrolling)
@@ -252,6 +258,47 @@ internal class CollectionPresenter(
     private var homePaletteId: String? = null
     private var homePalette: ArtworkPalette? = null
     private var homeCover: FocusedLibraryArtwork? = null
+    private var playbackPaletteId: String? = null
+    private var playbackPaletteJob: Job? = null
+
+    private fun updatePlaybackPalette(player: PlaybackState) {
+        val id = player.mediaId?.takeUnless { player.hasPlaybackError }
+        if (id == playbackPaletteId) return
+        playbackPaletteId = id
+        playbackPaletteJob?.cancel()
+        playbackPaletteJob = null
+        if (id == null) {
+            model.setPlaybackPalette(null)
+            return
+        }
+
+        val key = "home:$id"
+        model.artworkPalettes.cached(key)?.let {
+            model.setPlaybackPalette(it.palette)
+            return
+        }
+        playbackPaletteJob = scope.launch {
+            try {
+                val bitmap = artwork.lookup(id.toUri(), 128).bitmap
+                val palette = bitmap?.let { model.artworkPalettes.palette(it, key) }
+                if (playbackPaletteId == id &&
+                    playback.state.value.mediaId == id &&
+                    !playback.state.value.hasPlaybackError
+                ) {
+                    model.setPlaybackPalette(palette)
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: RuntimeException) {
+                Log.w("ArtworkPalette", "Could not derive the playback artwork palette", error)
+                if (playbackPaletteId == id && playback.state.value.mediaId == id) {
+                    model.setPlaybackPalette(null)
+                }
+            } finally {
+                if (playbackPaletteId == id) playbackPaletteJob = null
+            }
+        }
+    }
 
     private fun renderHomePlayback(player: PlaybackState) {
         val id = player.mediaId
@@ -297,6 +344,12 @@ internal class CollectionPresenter(
                     if (tracks.isEmpty()) closeAlbum(false) else openRecentlyAdded(tracks)
                 }
         }
+    }
+
+    private fun syncAdaptiveInsets() {
+        val color = appearance.adaptiveBackdrop.topTint
+        settings.setTopOverlay(statusInset, color, animateColor = true)
+        global.setTopEdge(statusInset, color, animateColor = true)
     }
 
     private fun stopRecentlyAdded() {
@@ -584,6 +637,12 @@ internal class CollectionPresenter(
                 }
             }
         }
+        scope.launch {
+            model.playbackPalette.collect { palette ->
+                appearance.playbackPaletteChanged(palette)
+                syncAdaptiveInsets()
+            }
+        }
     }
 
     private fun openBrowseItem(item: Album) {
@@ -668,8 +727,7 @@ internal class CollectionPresenter(
         if (statusInset == top) return
         statusInset = top
         home.setTopOverlay(top, homeBackdrop.topTint)
-        settings.setTopOverlay(top, appSurfaceColor)
-        global.setTopEdge(top, appSurfaceColor)
+        syncAdaptiveInsets()
         ui.libraryStage.setTopEdge(top, appSurfaceColor)
     }
 
@@ -853,6 +911,7 @@ internal class CollectionPresenter(
     }
 
     fun render(state: LibraryState, player: PlaybackState) {
+        updatePlaybackPalette(player)
         val previous = lastPlayer
         val homeIndexChanged = state.fullAlbumIndex !== lastLibrary?.fullAlbumIndex
         val homeReadinessChanged = homeIndexChanged || state.hasPermission != lastLibrary?.hasPermission ||
@@ -1145,6 +1204,8 @@ internal class CollectionPresenter(
 
     fun dispose() {
         setActive(false)
+        playbackPaletteJob?.cancel()
+        playbackPaletteJob = null
         removeBrowseList()
         appearance.dispose()
         homeBackdrop.finishTransition()

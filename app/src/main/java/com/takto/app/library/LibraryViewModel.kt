@@ -56,6 +56,13 @@ internal data class LibraryState(
 internal class LibraryViewModel(application: Application) : AndroidViewModel(application) {
     val appearancePreferences = LibraryAppearancePreferences(application)
     val artworkPalettes = ArtworkPaletteCache()
+    private val mutablePlaybackPalette = MutableStateFlow<ArtworkPalette?>(null)
+    val playbackPalette = mutablePlaybackPalette.asStateFlow()
+
+    fun setPlaybackPalette(palette: ArtworkPalette?) {
+        mutablePlaybackPalette.value = palette
+    }
+
     var focusedArtwork: FocusedLibraryArtwork? = null
     val playlists = (application as TaktoApplication).playlistRepository
     var playlistDraft: PlaylistDraft? = null

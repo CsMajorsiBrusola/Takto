@@ -19,8 +19,10 @@ internal class LibraryAppearanceController(
     private val ui: ScreenLibraryBinding,
     private val model: LibraryViewModel,
     private val scope: CoroutineScope,
+    private val onAdaptiveBackdropChanged: () -> Unit,
 ) {
     val deckBackdrop = LibraryBackdrop(ui.root.context)
+    val adaptiveBackdrop = LibraryBackdrop(ui.root.context)
     private val panel = LibraryAppearancePanel(ui.appearanceSettings, ::changeAppearance)
     private val sampleArtwork by lazy {
         checkNotNull(AppCompatResources.getDrawable(ui.root.context, R.drawable.settings_album_sample))
@@ -29,6 +31,8 @@ internal class LibraryAppearanceController(
     private var appearance = model.appearancePreferences.load()
     private var visible = false
     private var browsing = false
+    private var adaptiveSurface = false
+    private var playbackPalette = model.playbackPalette.value
     private var trackAnchor: View? = null
     private var settings = false
     private var focusedCollection: String? = null
@@ -52,11 +56,24 @@ internal class LibraryAppearanceController(
         ui.root.viewTreeObserver.addOnGlobalLayoutListener(layout)
     }
 
-    fun show(active: Boolean, browse: Boolean, settings: Boolean, trackAnchor: View? = null) {
+    fun show(
+        active: Boolean,
+        browse: Boolean,
+        settings: Boolean,
+        adaptive: Boolean,
+        trackAnchor: View? = null,
+    ) {
         visible = active
         browsing = browse
+        adaptiveSurface = adaptive
         this.trackAnchor = trackAnchor
         this.settings = settings
+        render()
+    }
+
+    fun playbackPaletteChanged(palette: ArtworkPalette?) {
+        if (playbackPalette == palette) return
+        playbackPalette = palette
         render()
     }
 
@@ -102,13 +119,15 @@ internal class LibraryAppearanceController(
     private fun render() {
         val artwork = model.focusedArtwork
         if (settings) panel.render(appearance, artwork?.bitmap ?: sampleArtwork)
-        if (!visible || (!browsing && !settings)) {
+        if (!visible || (!browsing && !settings && !adaptiveSurface)) {
             cancelExtraction()
             nearbyArtwork(emptyList())
             return
         }
         if (!browsing) nearbyArtwork(emptyList())
-        if ((!awaitingArtwork && artwork == null) || appearance.style == LibraryBackgroundStyle.CARBON) {
+        if ((!browsing && !settings) || (!awaitingArtwork && artwork == null) ||
+            appearance.style == LibraryBackgroundStyle.CARBON
+        ) {
             cancelExtraction()
         } else if (!awaitingArtwork && artwork != null && artwork.key != resolvedKey && artwork.key != requestKey) {
             cancelExtraction()
@@ -133,6 +152,10 @@ internal class LibraryAppearanceController(
         }
         val colors = palette.takeIf { awaitingArtwork || artwork != null }
         if (browsing) deckBackdrop.show(appearance, colors)
+        if (adaptiveSurface) {
+            adaptiveBackdrop.show(appearance, playbackPalette, transitionDurationMs = 300L)
+            onAdaptiveBackdropChanged()
+        }
     }
 
     private fun cancelExtraction() {
@@ -146,5 +169,6 @@ internal class LibraryAppearanceController(
         nearbyArtwork(emptyList())
         ui.root.viewTreeObserver.removeOnGlobalLayoutListener(layout)
         deckBackdrop.finishTransition()
+        adaptiveBackdrop.finishTransition()
     }
 }
