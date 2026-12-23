@@ -11,13 +11,10 @@ import android.widget.BaseAdapter
 import android.widget.ImageView
 import android.widget.LinearLayout
 import androidx.core.graphics.ColorUtils
-import androidx.core.net.toUri
 import androidx.core.view.doOnNextLayout
 import androidx.core.view.doOnLayout
 import androidx.core.view.isVisible
 import com.takto.app.library.ArtworkPaletteCache
-import com.takto.app.library.LibraryAppearancePreferences
-import com.takto.app.library.LibraryBackgroundStyle
 import com.takto.app.playback.LocalArtwork
 import com.takto.app.playback.LrcLyrics
 import com.takto.app.playback.LyricCue
@@ -201,17 +198,7 @@ internal class NowPlayingLyrics(
     }
 
     private suspend fun updateSurface(id: String?) {
-        val appearance = LibraryAppearancePreferences(context).load()
-        if (id == null || appearance.style == LibraryBackgroundStyle.CARBON) {
-            sheet.setSurface(sheet.carbon)
-            return
-        }
-        val key = "home:$id"
-        val palette = palettes.cached(key)?.palette ?: artwork.lookup(id.toUri(), dp(128)).bitmap
-            ?.let { palettes.palette(it, key) }
-        val hue = if (appearance.style == LibraryBackgroundStyle.DOMINANT_COLOR) palette?.dominant else palette?.muted
-        sheet.setSurface(if (hue == null) sheet.carbon else ColorUtils.blendARGB(sheet.carbon, hue,
-            appearance.intensity.coerceIn(10, 45) / 150f))
+        sheet.updateArtworkSurface(id, artwork, palettes)
     }
 
     private fun seekTo(id: String?, position: Long) {

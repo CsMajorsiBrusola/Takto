@@ -18,6 +18,11 @@ import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.graphics.ColorUtils
+import androidx.core.net.toUri
+import com.takto.app.library.ArtworkPaletteCache
+import com.takto.app.library.LibraryAppearancePreferences
+import com.takto.app.library.LibraryBackgroundStyle
+import com.takto.app.playback.LocalArtwork
 import kotlin.math.roundToInt
 
 internal class NowPlayingSheet(
@@ -84,6 +89,20 @@ internal class NowPlayingSheet(
         surface.cornerRadii = if (landscape) floatArrayOf(0f, 0f, radius, radius, radius, radius, 0f, 0f)
             else floatArrayOf(radius, radius, radius, radius, 0f, 0f, 0f, 0f)
         body.background = surface
+    }
+
+    suspend fun updateArtworkSurface(id: String?, artwork: LocalArtwork, palettes: ArtworkPaletteCache) {
+        val appearance = LibraryAppearancePreferences(context).load()
+        if (id == null || appearance.style == LibraryBackgroundStyle.CARBON) {
+            setSurface(carbon)
+            return
+        }
+        val key = "home:$id"
+        val palette = palettes.cached(key)?.palette ?: artwork.lookup(id.toUri(), dp(128)).bitmap
+            ?.let { palettes.palette(it, key) }
+        val hue = if (appearance.style == LibraryBackgroundStyle.DOMINANT_COLOR) palette?.dominant else palette?.muted
+        setSurface(if (hue == null) carbon else ColorUtils.blendARGB(carbon, hue,
+            appearance.intensity.coerceIn(10, 45) / 150f))
     }
 
     fun show(): Dialog = modal.show()

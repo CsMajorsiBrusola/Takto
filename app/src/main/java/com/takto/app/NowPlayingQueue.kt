@@ -19,11 +19,14 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.view.isVisible
 import androidx.media3.common.Player
+import com.takto.app.library.ArtworkPaletteCache
 import com.takto.app.library.ArtworkImage
 import com.takto.app.playback.LocalArtwork
 import com.takto.app.playback.PlaybackConnection
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -33,6 +36,7 @@ internal class NowPlayingQueue(
     private val context: Context,
     private val playback: PlaybackConnection,
     private val artwork: LocalArtwork,
+    private val palettes: ArtworkPaletteCache,
     private val scope: CoroutineScope,
     private val sourceName: (String?, String?) -> String,
     private val timerAction: () -> Unit,
@@ -123,6 +127,11 @@ internal class NowPlayingQueue(
                     })
             }
         }
+        val surfaceJob = scope.launch {
+            playback.state.map { it.mediaId }.distinctUntilChanged().collectLatest { id ->
+                sheet.updateArtworkSurface(id, artwork, palettes)
+            }
+        }
         val timerJob = scope.launch {
             playback.sleepDeadline.collectLatest { deadline ->
                 if (deadline <= 0L) {
@@ -137,7 +146,7 @@ internal class NowPlayingQueue(
                 }
             }
         }
-        panel.setOnDismissListener { queueJob.cancel(); controlsJob.cancel(); timerJob.cancel() }
+        panel.setOnDismissListener { queueJob.cancel(); controlsJob.cancel(); surfaceJob.cancel(); timerJob.cancel() }
         return panel
     }
 

@@ -117,7 +117,7 @@ internal class NowPlayingPanels(
     fun queue() {
         val lifecycle = scope() ?: return
         dismiss()
-        dialog = NowPlayingQueue(context, playback, artwork, lifecycle, sourceName, ::sleep).show()
+        dialog = NowPlayingQueue(context, playback, artwork, palettes, lifecycle, sourceName, ::sleep).show()
     }
     private fun column() = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
