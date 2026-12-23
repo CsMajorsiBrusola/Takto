@@ -80,6 +80,10 @@ internal class SettingsPage(
         CREDITS(R.string.settings_credits, R.drawable.ic_settings_info),
     }
 
+    private enum class LicenseDocument(val title: Int, val resource: Int) {
+        APACHE_2_0(R.string.settings_apache, R.raw.settings_apache_license),
+    }
+
     private data class Option(val page: Page, val title: Int, val anchor: Int)
 
     private val groups = listOf(
@@ -115,6 +119,9 @@ internal class SettingsPage(
     private val secondary = context.getColor(R.color.takto_portrait_secondary)
     private val playbackPreferences = PlaybackPreferencesStore(context)
     private var page = Page.entries.firstOrNull { it.name == saved?.getString("settings.page") }
+    private var licenseDocument = LicenseDocument.entries.firstOrNull {
+        it.name == saved?.getString("settings.licenseDocument")
+    }
     private var query = saved?.getString("settings.query").orEmpty()
     private var rootPosition = saved?.getInt("settings.rootPosition") ?: 0
     private var clearance = 0
@@ -144,6 +151,11 @@ internal class SettingsPage(
     }
 
     fun back(): Boolean {
+        if (licenseDocument != null) {
+            licenseDocument = null
+            rebuild(animate = true)
+            return true
+        }
         if (page == null && query.isEmpty()) return false
         hideKeyboard()
         if (page == null) {
@@ -151,6 +163,7 @@ internal class SettingsPage(
             rootPosition = 0
         } else {
             page = null
+            licenseDocument = null
         }
         rebuild(animate = true)
         scrollTo(rootPosition)
@@ -159,6 +172,7 @@ internal class SettingsPage(
 
     fun save(out: Bundle) {
         out.putString("settings.page", page?.name)
+        out.putString("settings.licenseDocument", licenseDocument?.name)
         out.putString("settings.query", query)
         out.putInt("settings.position", scroll?.scrollY ?: 0)
         out.putInt("settings.rootPosition", rootPosition)
@@ -239,6 +253,7 @@ internal class SettingsPage(
         rootPosition = scroll?.scrollY ?: 0
         hideKeyboard()
         page = destination
+        licenseDocument = null
         rebuild(animate = true)
         if (anchor != 0) {
             scroll?.findViewById<View>(anchor)?.let { target ->
@@ -271,7 +286,9 @@ internal class SettingsPage(
         if (selected != null) {
             title.addView(icon(R.drawable.ic_library_track_back).apply {
                 setPadding(dp(12), dp(12), dp(12), dp(12))
-                contentDescription = context.getString(R.string.settings_back)
+                contentDescription = context.getString(
+                    if (licenseDocument != null) R.string.settings_back_to_licenses else R.string.settings_back,
+                )
                 importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
                 background = ripple()
                 isFocusable = true
@@ -279,7 +296,8 @@ internal class SettingsPage(
             }, LinearLayout.LayoutParams(dp(48), dp(48)))
         }
         val legalPage = selected == Page.PRIVACY || selected == Page.TERMS
-        title.addView(label(selected?.title ?: R.string.nav_settings, if (legalPage) 20f else 28f).apply {
+        val titleResource = licenseDocument?.title ?: selected?.title ?: R.string.nav_settings
+        title.addView(label(titleResource, if (legalPage) 20f else 28f).apply {
             typeface = if (legalPage) android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
                 else android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
             if (android.os.Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
@@ -544,6 +562,11 @@ internal class SettingsPage(
             return
         }
 
+        if (selected == Page.LICENSES) {
+            host.addView(licenseDocument?.let(::licenseReader) ?: licensesOverview())
+            return
+        }
+
         host.addView(card().apply {
             when (selected) {
                 Page.ABOUT -> {
@@ -558,17 +581,108 @@ internal class SettingsPage(
                     append(note(R.string.settings_guide_play))
                     append(note(R.string.settings_guide_search))
                 }
-                Page.LICENSES -> {
-                    append(note(R.string.settings_apache, R.string.settings_dependency_names))
-                    append(label(0, 12f).apply {
-                        text = resources.openRawResource(R.raw.settings_apache_license)
-                            .bufferedReader().use { it.readText() }.trim()
-                        setPadding(dp(12), dp(12), dp(12), dp(12))
-                    })
-                }
                 Page.LOCAL, Page.PLAYBACK, Page.APPEARANCE, Page.CREDITS, Page.PRIVACY, Page.TERMS -> Unit
+                Page.LICENSES -> Unit
             }
         })
+    }
+
+    private fun licensesOverview() = column().apply {
+        addView(label(0, 14f).apply {
+            text = context.getString(R.string.settings_licenses_intro)
+            setLineSpacing(dp(2).toFloat(), 1f)
+            setPadding(dp(4), dp(6), dp(4), dp(14))
+        })
+
+        val applicationLicense = label(0, 13f, secondary).apply {
+            text = context.getString(R.string.settings_application_license_undeclared)
+            setLineSpacing(dp(2).toFloat(), 1f)
+            setPadding(dp(4), 0, dp(4), dp(4))
+        }
+        addLocalSection(this, R.string.settings_application_license, applicationLicense)
+        addLocalSection(this, R.string.settings_third_party_licenses, card().apply {
+            append(row(
+                R.string.settings_apache,
+                R.drawable.ic_settings_code,
+                subtitle = R.string.settings_apache_dependencies,
+            ) {
+                licenseDocument = LicenseDocument.APACHE_2_0
+                rebuild(animate = true)
+            })
+        })
+    }
+
+    private fun licenseReader(document: LicenseDocument) = column().apply {
+        addView(label(R.string.settings_apache_version, 12f, champagne).apply {
+            setPadding(dp(4), dp(4), dp(4), dp(14))
+        })
+
+        val raw = resources.openRawResource(document.resource).bufferedReader().use { it.readText() }
+        val paragraph = ArrayList<Pair<String, Int>>()
+        var indentation = 0
+        var skippedHeadingLines = 0
+
+        fun renderParagraph() {
+            if (paragraph.isEmpty()) return
+            val text = paragraph.joinToString(" ") { it.first }
+            val isNumberedHeading = text.matches(Regex("""\d+\.\s+[A-Z].*"""))
+            val isUppercaseHeading = text.length < 120 && text.any { it.isLetter() } &&
+                text == text.uppercase(java.util.Locale.ROOT)
+            val isAppendixHeading = text.startsWith("APPENDIX:")
+            val isHeading = isNumberedHeading || isUppercaseHeading || isAppendixHeading
+            val clause = Regex("""^(?:\([a-z]\)|\([ivx]+\)|\d+\))""", RegexOption.IGNORE_CASE)
+                .find(text)?.range?.last?.plus(1)
+            val view = TextView(context).apply {
+                this.text = text
+                textSize = if (isHeading) 14f else 13f
+                setTextColor(if (isHeading || clause != null) champagne else ivory)
+                if (isHeading) {
+                    typeface = android.graphics.Typeface.create(
+                        "sans-serif-medium", android.graphics.Typeface.NORMAL,
+                    )
+                    setPadding(0, dp(12), 0, dp(5))
+                    if (android.os.Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
+                } else {
+                    if (clause != null) {
+                        text = android.text.SpannableString(text).apply {
+                            setSpan(
+                                android.text.style.StyleSpan(android.graphics.Typeface.BOLD),
+                                0,
+                                clause,
+                                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+                            )
+                        }
+                    }
+                    TextViewCompat.setLineHeight(this, TypedValue.applyDimension(
+                        TypedValue.COMPLEX_UNIT_SP, 21f, resources.displayMetrics,
+                    ).roundToInt())
+                    setPadding(0, dp(3), 0, dp(9))
+                    autoLinkMask = android.text.util.Linkify.WEB_URLS
+                    setLinkTextColor(champagne)
+                    linksClickable = true
+                    textIsSelectable = true
+                }
+            }
+            addView(view, LinearLayout.LayoutParams(-1, -2).apply {
+                if (!isHeading && (clause != null || indentation >= 10)) marginStart = dp(12)
+            })
+            paragraph.clear()
+        }
+
+        raw.lineSequence().forEach { line ->
+            val value = line.trim()
+            if (skippedHeadingLines < 2 && (value == "Apache License" || value == "Version 2.0, January 2004")) {
+                skippedHeadingLines++
+                return@forEach
+            }
+            if (value.isEmpty()) {
+                renderParagraph()
+            } else {
+                if (paragraph.isEmpty()) indentation = line.indexOfFirst { !it.isWhitespace() }.coerceAtLeast(0)
+                paragraph.add(value to indentation)
+            }
+        }
+        renderParagraph()
     }
 
     private fun playbackPage(host: LinearLayout) {
@@ -861,6 +975,8 @@ internal class SettingsPage(
         setPadding(dp(12), dp(8), dp(12), dp(12))
         val muted = context.getColor(R.color.takto_portrait_secondary)
         val text = SpannableStringBuilder().apply {
+            append(context.getString(R.string.settings_footer_app_version, BuildConfig.VERSION_NAME))
+            append("  ·  ")
             appendFooterLink(this, R.string.settings_footer_github) {
                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/CsMajorsiBrusola/Takto")))
             }

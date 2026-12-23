@@ -2,6 +2,7 @@
     <string name="settings_search_hint">Search settings</string>
     <string name="settings_no_results">No matching settings</string>
     <string name="settings_back">Back to Settings</string>
+    <string name="settings_back_to_licenses">Back to Open-source Licenses</string>
     <string name="settings_music">Music</string>
     <string name="settings_personalization">Personalization</string>
     <string name="settings_legal">About &amp; Legal</string>
@@ -23,6 +24,7 @@
     <string name="settings_credits_open_source_licenses">Open-source Licenses</string>
     <string name="settings_credits_closing">For those who still believe in owning their music.</string>
     <string name="settings_credits_closing_subtitle">Built with passion. Designed for listening.</string>
+    <string name="settings_footer_app_version">Takto. v%1$s</string>
     <string name="settings_footer_github">GitHub</string>
     <string name="settings_footer_credits">Credits</string>
     <string name="appearance_theme">Theme</string>
@@ -46,6 +48,10 @@
     <string name="settings_privacy">Privacy Policy</string>
     <string name="settings_terms">Terms &amp; Conditions</string>
     <string name="settings_licenses">Open-source Licenses</string>
+    <string name="settings_licenses_intro">Takto. is built using open-source software.</string>
+    <string name="settings_application_license">Application License</string>
+    <string name="settings_application_license_undeclared">No application license is declared in this repository.</string>
+    <string name="settings_third_party_licenses">Third-party Licenses</string>
     <string name="settings_session">Playback session</string>
     <string name="settings_session_summary">Takto saves your queue and position for your next listening session.</string>
     <string name="settings_shuffle">Shuffle</string>
@@ -104,8 +110,9 @@
     <string name="settings_guide_search">Use Search in the navigation bar to find tracks, albums, artists, and playlists.</string>
     <string name="settings_privacy_unavailable">A Privacy Policy has yet to be published in Takto.</string>
     <string name="settings_terms_unavailable">Terms &amp; Conditions have yet to be published in Takto.</string>
-    <string name="settings_apache">Apache License, Version 2.0</string>
-    <string name="settings_dependency_names">Direct dependencies covered by this license include AndroidX (AppCompat, Media3, Lifecycle, and Room), Material Components for Android, and Kotlin Coroutines.</string>
+    <string name="settings_apache">Apache License 2.0</string>
+    <string name="settings_apache_version">Version 2.0 · January 2004</string>
+    <string name="settings_apache_dependencies">AndroidX (AppCompat, Lifecycle, Room), Media3, Material Components, Kotlin Coroutines</string>
     <item name="settings_music_access_row" type="id" />
     <item name="settings_refresh_row" type="id" />
     <item name="settings_session_row" type="id" />
