@@ -30,23 +30,35 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AlertDialog
 import androidx.core.view.isVisible
 import androidx.core.widget.TextViewCompat
 import androidx.core.widget.doAfterTextChanged
+import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.Player
 import com.takto.app.BuildConfig
 import com.takto.app.R
 import com.takto.app.databinding.SearchInputBinding
+import com.takto.app.library.LocalMusicPreferences
 import com.takto.app.playback.PlaybackConnection
 import com.takto.app.playback.PlaybackState
 import com.takto.app.ui.personalization.PreferredNameDialog
 import com.takto.app.ui.pillAnimationsEnabled
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 internal class SettingsPage(
     context: Context,
     private val appearance: View,
     private val refresh: () -> Unit,
+    private val fullRescan: () -> Unit,
+    private val rebuildLibrary: () -> Unit,
+    private val musicFolders: suspend () -> List<String>,
+    private val loadLocalPreferences: () -> LocalMusicPreferences,
+    private val saveFolderExclusions: (Set<String>) -> Unit,
+    private val saveLocalPreference: (LocalMusicPreferences) -> Unit,
     private val hasPermission: () -> Boolean,
     private val playback: PlaybackConnection,
     saved: Bundle?,
@@ -399,6 +411,58 @@ internal class SettingsPage(
         activity?.let { PreferredNameDialog.show(it) }
     }
 
+    private fun localMusicPreferencesRows(): View {
+        val preferences = loadLocalPreferences()
+        val host = card()
+        host.append(row(R.string.settings_fast_scroll, R.drawable.ic_library_mode_list,
+            subtitle = if (preferences.fastScroll) R.string.settings_on else R.string.settings_off) {
+            saveLocalPreference(preferences.copy(fastScroll = !preferences.fastScroll))
+            rebuild()
+        })
+        host.append(row(R.string.settings_ignore_articles, R.drawable.ic_player_cassette,
+            subtitle = if (preferences.ignoreLeadingArticles) R.string.settings_on else R.string.settings_off) {
+            saveLocalPreference(preferences.copy(ignoreLeadingArticles = !preferences.ignoreLeadingArticles))
+            rebuild()
+        })
+        host.append(row(R.string.settings_filter_non_music, R.drawable.ic_settings_music,
+            subtitle = if (preferences.filterNonMusic) R.string.settings_on else R.string.settings_off) {
+            saveLocalPreference(preferences.copy(filterNonMusic = !preferences.filterNonMusic))
+            rebuild()
+        })
+        val durationLabels = mapOf(0 to R.string.settings_off, 15 to R.string.library_minimum_15,
+            30 to R.string.library_minimum_30, 45 to R.string.library_minimum_45,
+            60 to R.string.library_minimum_60)
+        host.append(row(R.string.settings_minimum_duration, R.drawable.ic_settings_music,
+            subtitle = durationLabels[preferences.minimumDurationSeconds] ?: R.string.settings_off) {
+            val options = LocalMusicPreferences.minimumDurationOptions
+            val index = options.indexOf(preferences.minimumDurationSeconds).coerceAtLeast(0)
+            saveLocalPreference(preferences.copy(
+                minimumDurationSeconds = options[(index + 1) % options.size],
+            ))
+            rebuild()
+        })
+        host.append(note(R.string.settings_music_folders))
+        val activity = generateSequence(context) { (it as? ContextWrapper)?.baseContext }
+            .filterIsInstance<AppCompatActivity>()
+            .firstOrNull()
+        activity?.lifecycleScope?.launch {
+            val folders = musicFolders()
+            if (folders.isEmpty()) return@launch
+            val excluded = preferences.excludedFolders
+            folders.forEach { folder ->
+                val included = folder !in excluded
+                val displayName = folder.trim('/').substringAfterLast('/', folder.trim('/'))
+                host.append(folderRow(displayName,
+                    if (included) R.string.settings_folder_included else R.string.settings_folder_excluded) {
+                    val next = if (included) excluded + folder else excluded - folder
+                    saveFolderExclusions(next)
+                    rebuild()
+                })
+            }
+        }
+        return host
+    }
+
     private fun fillSubpage(host: LinearLayout, selected: Page) {
         if (selected == Page.CREDITS) {
             host.addView(creditsPage())
@@ -417,6 +481,16 @@ internal class SettingsPage(
                 }
                 Page.LOCAL -> {
                     append(row(R.string.settings_refresh, R.drawable.ic_library_refresh, action = refresh).apply { id = R.id.settings_refresh_row })
+                    append(row(R.string.settings_full_rescan, R.drawable.ic_library_refresh, action = fullRescan))
+                    append(row(R.string.settings_rebuild_library, R.drawable.ic_settings_music) {
+                        AlertDialog.Builder(context)
+                            .setTitle(R.string.settings_rebuild_confirm_title)
+                            .setMessage(R.string.settings_rebuild_confirm)
+                            .setNegativeButton(android.R.string.cancel, null)
+                            .setPositiveButton(R.string.settings_rebuild_confirm_action) { _, _ -> rebuildLibrary() }
+                            .show()
+                    })
+                    append(localMusicPreferencesRows())
                     append(row(R.string.settings_music_access, R.drawable.ic_nav_library,
                         subtitle = R.string.settings_music_denied, onSubtitle = { permissionStatus = it }) {
                         context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
@@ -632,6 +706,29 @@ internal class SettingsPage(
         addView(icon(R.drawable.ic_player_chevron).apply { rotation = -90f },
             LinearLayout.LayoutParams(dp(16), dp(16)))
     }
+
+    private fun folderRow(name: String, status: Int, action: () -> Unit): View =
+        LinearLayout(context).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(48)
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            background = ripple()
+            isFocusable = true
+            setOnClickListener { action() }
+            addView(icon(R.drawable.ic_settings_music).apply {
+                background = rounded(0x18226E63)
+                setPadding(dp(4), dp(4), dp(4), dp(4))
+            }, LinearLayout.LayoutParams(dp(28), dp(28)))
+            addView(column().apply {
+                addView(label(0, 14f).apply { text = name })
+                addView(label(status, 12f, champagne))
+            }, LinearLayout.LayoutParams(0, -2, 1f).apply {
+                marginStart = dp(12)
+                marginEnd = dp(8)
+            })
+            addView(icon(R.drawable.ic_player_chevron).apply { rotation = -90f },
+                LinearLayout.LayoutParams(dp(16), dp(16)))
+        }
 
     private fun note(title: Int, body: Int = 0) = column().apply {
         setPadding(dp(16), dp(14), dp(16), dp(14))

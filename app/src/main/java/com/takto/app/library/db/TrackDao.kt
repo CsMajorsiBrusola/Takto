@@ -89,6 +89,9 @@ internal abstract class TrackDao {
     @Query("SELECT COUNT(*) FROM tracks")
     abstract suspend fun count(): Int
 
+    @Query("DELETE FROM tracks")
+    abstract suspend fun deleteAllTracks()
+
     @Query("SELECT EXISTS(SELECT 1 FROM tracks WHERE resolverVersion != :version)")
     abstract suspend fun hasOutdatedMetadata(version: Int): Boolean
 

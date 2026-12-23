@@ -141,6 +141,15 @@ internal class LibraryRepository(
         scanLock.withLock { synchronize(reextract = true) }
     }
 
+    internal suspend fun rebuild(onProgress: ((LibraryScanProgress) -> Unit)? = null) {
+        scanLock.withLock {
+            withContext(Dispatchers.IO) {
+                trackDao.deleteAllTracks()
+            }
+            synchronize(reextract = true, onProgress)
+        }
+    }
+
     private suspend fun synchronize(
         reextract: Boolean,
         onProgress: ((LibraryScanProgress) -> Unit)? = null,

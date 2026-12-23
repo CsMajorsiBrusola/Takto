@@ -26,6 +26,7 @@ internal class LibraryBrowseList(
     context: Context,
     private val grid: Boolean,
     private val artwork: LocalArtwork,
+    fastScroll: Boolean,
     onOpen: (Album) -> Unit
 ) : GridView(context) {
     private val edgeFade = BottomScrollFade(this)
@@ -64,6 +65,8 @@ internal class LibraryBrowseList(
     }
 
     init {
+        isFastScrollEnabled = fastScroll
+        isFastScrollAlwaysVisible = fastScroll
         val margin = if (landscapeList) gap else resources.getDimensionPixelSize(R.dimen.footer_portrait_margin)
         setPadding(margin, gap, margin, gap)
         clipToPadding = false
@@ -116,6 +119,12 @@ internal class LibraryBrowseList(
                 previousTopOffset = topOffset
             }
         })
+    }
+
+    fun setFastScrolling(enabled: Boolean) {
+        if (isFastScrollEnabled == enabled) return
+        isFastScrollEnabled = enabled
+        isFastScrollAlwaysVisible = enabled
     }
 
     fun setHeaderClearance(height: Int) {

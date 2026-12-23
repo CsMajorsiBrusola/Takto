@@ -55,6 +55,7 @@ internal data class LibraryState(
 
 internal class LibraryViewModel(application: Application) : AndroidViewModel(application) {
     val appearancePreferences = LibraryAppearancePreferences(application)
+    val localMusicPreferences = LocalMusicPreferenceStore(application)
     val artworkPalettes = ArtworkPaletteCache()
     private val mutablePlaybackPalette = MutableStateFlow<ArtworkPalette?>(null)
     val playbackPalette = mutablePlaybackPalette.asStateFlow()
@@ -229,7 +230,9 @@ internal class LibraryViewModel(application: Application) : AndroidViewModel(app
 
     private fun sameSearchSource(first: LibraryState, second: LibraryState) =
         first.tracks === second.tracks && first.playlists === second.playlists &&
-            first.likedSongUris == second.likedSongUris && first.browse.options.sort == second.browse.options.sort
+            first.likedSongUris == second.likedSongUris &&
+            first.browse.options.sort == second.browse.options.sort &&
+            first.browse.options.ignoreLeadingArticles == second.browse.options.ignoreLeadingArticles
 
     fun setBrowseOptions(options: LibraryBrowseOptions) {
         val current = mutableState.value
@@ -238,12 +241,18 @@ internal class LibraryViewModel(application: Application) : AndroidViewModel(app
             putString("sort", options.sort.name)
             putString("artist", options.artistKey)
             putString("album", options.albumKey)
+            putBoolean("ignoreLeadingArticles", options.ignoreLeadingArticles)
         }
         if (current.hasPermission && hasTrackSnapshot) {
             updateBrowse(current.tracks, options)
         } else {
             mutableState.update { it.copy(browse = it.browse.copy(options = options)) }
         }
+    }
+
+    fun setIgnoreLeadingArticles(enabled: Boolean) {
+        val options = mutableState.value.browse.options.copy(ignoreLeadingArticles = enabled)
+        setBrowseOptions(options)
     }
 
     fun refresh(hasPermission: Boolean, force: Boolean = true, userRequested: Boolean = false) {
@@ -319,6 +328,63 @@ internal class LibraryViewModel(application: Application) : AndroidViewModel(app
         }
     }
 
+    suspend fun musicFolders(): List<String> =
+        LocalAudioLibrary.availableFolders(application)
+
+    fun fullRescan(hasPermission: Boolean) {
+        if (!hasPermission || refreshJob?.isActive == true) return
+        mutableState.update {
+            it.copy(isLoading = true, hasError = false,
+                scanProgress = LibraryScanProgress(LibraryScanStage.DISCOVERY, 0, null))
+        }
+        refreshJob = viewModelScope.launch {
+            try {
+                library.fullRescan()
+                if (isActive) {
+                    mutableState.update {
+                        it.copy(isLoading = false,
+                            scanProgress = LibraryScanProgress(LibraryScanStage.COMPLETE, it.tracks.size, 1f))
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: RuntimeException) {
+                if (isActive) mutableState.update {
+                    it.copy(isLoading = false, scanProgress = null, hasError = true)
+                }
+            }
+        }
+    }
+
+    fun rebuild(hasPermission: Boolean) {
+        if (!hasPermission || refreshJob?.isActive == true) return
+        mutableState.update {
+            it.copy(isLoading = true, hasError = false,
+                scanProgress = LibraryScanProgress(LibraryScanStage.DISCOVERY, 0, null))
+        }
+        refreshJob = viewModelScope.launch {
+            try {
+                library.rebuild { progress ->
+                    mutableState.update {
+                        if (isActive && it.hasPermission) it.copy(scanProgress = progress) else it
+                    }
+                }
+                if (isActive) {
+                    mutableState.update {
+                        it.copy(isLoading = false,
+                            scanProgress = LibraryScanProgress(LibraryScanStage.COMPLETE, it.tracks.size, 1f))
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: RuntimeException) {
+                if (isActive) mutableState.update {
+                    it.copy(isLoading = false, scanProgress = null, hasError = true)
+                }
+            }
+        }
+    }
+
     private fun updateBrowse(tracks: List<Track>, options: LibraryBrowseOptions) {
         browseJob?.cancel()
         val currentIndex = browseIndex.takeIf { tracks === indexedTracks }
@@ -364,6 +430,7 @@ internal class LibraryViewModel(application: Application) : AndroidViewModel(app
             sort = LibrarySort.entries.firstOrNull { it.name == sortName } ?: LibrarySort.LIBRARY_ORDER,
             artistKey = browsePreferences.getString("artist", null),
             albumKey = browsePreferences.getString("album", null),
+            ignoreLeadingArticles = browsePreferences.getBoolean("ignoreLeadingArticles", false),
         )
     }
 }

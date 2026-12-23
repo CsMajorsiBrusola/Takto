@@ -20,6 +20,7 @@ internal data class LibraryBrowseOptions(
     val sort: LibrarySort = LibrarySort.LIBRARY_ORDER,
     val artistKey: String? = null,
     val albumKey: String? = null,
+    val ignoreLeadingArticles: Boolean = false,
 )
 
 internal data class LibraryFacet(val key: String, val label: String)
@@ -59,12 +60,18 @@ internal class LibraryBrowseIndex private constructor(
         }
         val ordered = when (options.sort) {
             LibrarySort.LIBRARY_ORDER -> matches
-            LibrarySort.TITLE_ASCENDING -> matches.sortedWith(by(Entry::title))
-            LibrarySort.TITLE_DESCENDING -> matches.sortedWith(by(Entry::title, descending = true))
-            LibrarySort.ARTIST_ASCENDING -> matches.sortedWith(by(Entry::artist))
-            LibrarySort.ARTIST_DESCENDING -> matches.sortedWith(by(Entry::artist, descending = true))
-            LibrarySort.ALBUM_ASCENDING -> matches.sortedWith(by(Entry::album))
-            LibrarySort.ALBUM_DESCENDING -> matches.sortedWith(by(Entry::album, descending = true))
+            LibrarySort.TITLE_ASCENDING -> matches.sortedWith(by(Entry::title,
+                ignoreLeadingArticles = options.ignoreLeadingArticles))
+            LibrarySort.TITLE_DESCENDING -> matches.sortedWith(by(Entry::title, descending = true,
+                ignoreLeadingArticles = options.ignoreLeadingArticles))
+            LibrarySort.ARTIST_ASCENDING -> matches.sortedWith(by(Entry::artist,
+                ignoreLeadingArticles = options.ignoreLeadingArticles))
+            LibrarySort.ARTIST_DESCENDING -> matches.sortedWith(by(Entry::artist, descending = true,
+                ignoreLeadingArticles = options.ignoreLeadingArticles))
+            LibrarySort.ALBUM_ASCENDING -> matches.sortedWith(by(Entry::album,
+                ignoreLeadingArticles = options.ignoreLeadingArticles))
+            LibrarySort.ALBUM_DESCENDING -> matches.sortedWith(by(Entry::album, descending = true,
+                ignoreLeadingArticles = options.ignoreLeadingArticles))
         }
         return LibraryBrowseState(options, ordered.map(Entry::track), artists, albums)
     }
@@ -123,10 +130,14 @@ internal class LibraryBrowseIndex private constructor(
             return Normalizer.normalize(folded, Normalizer.Form.NFC)
         }
 
-        private fun by(key: (Entry) -> String?, descending: Boolean = false): Comparator<Entry> =
+        private fun by(
+            key: (Entry) -> String?,
+            descending: Boolean = false,
+            ignoreLeadingArticles: Boolean = false,
+        ): Comparator<Entry> =
             Comparator { first, second ->
-                val left = key(first)
-                val right = key(second)
+                val left = key(first)?.let { if (ignoreLeadingArticles) it.withoutLeadingArticle() else it }
+                val right = key(second)?.let { if (ignoreLeadingArticles) it.withoutLeadingArticle() else it }
                 val compared = when {
                     left == null -> if (right == null) 0 else 1
                     right == null -> -1
@@ -135,5 +146,8 @@ internal class LibraryBrowseIndex private constructor(
                 }
                 compared.takeIf { it != 0 } ?: first.uri.compareTo(second.uri)
             }
+
+        private fun String.withoutLeadingArticle(): String =
+            replace(Regex("^(?:the|an?|)\\s+", RegexOption.IGNORE_CASE), "")
     }
 }

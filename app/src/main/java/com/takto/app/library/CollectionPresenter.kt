@@ -175,6 +175,7 @@ internal class CollectionPresenter(
     private fun syncFlowActive() {
         val enabled = active && ui.browse.isVisible && (!playlistModal || detail != null)
         val deck = destination == Destination.LIBRARY && viewMode == LibraryViewMode.FLOW
+        browseList?.setFastScrolling(model.localMusicPreferences.load().fastScroll)
         appearance.show(active, deck && ui.browse.isVisible, destination == Destination.SETTINGS,
             if (detail != null) ui.trackAnchor else null)
         val backdrop = when {
@@ -199,6 +200,25 @@ internal class CollectionPresenter(
         context,
         ui.appearanceSettings.root.also { ui.root.removeView(it) },
         refresh,
+        { model.fullRescan(model.state.value.hasPermission) },
+        { model.rebuild(model.state.value.hasPermission) },
+        model::musicFolders,
+        model.localMusicPreferences::load,
+        { excluded ->
+            model.localMusicPreferences.saveFolders(excluded)
+            model.refresh(model.state.value.hasPermission, force = true, userRequested = true)
+        },
+        { preferences ->
+            val current = model.localMusicPreferences.load()
+            if (preferences.fastScroll != current.fastScroll) model.localMusicPreferences.saveFastScroll(preferences.fastScroll)
+            if (preferences.ignoreLeadingArticles != current.ignoreLeadingArticles) {
+                model.localMusicPreferences.saveIgnoreLeadingArticles(preferences.ignoreLeadingArticles)
+                model.setIgnoreLeadingArticles(preferences.ignoreLeadingArticles)
+            }
+            if (preferences.filterNonMusic != current.filterNonMusic) model.localMusicPreferences.saveFilterNonMusic(preferences.filterNonMusic)
+            if (preferences.minimumDurationSeconds != current.minimumDurationSeconds) model.localMusicPreferences.saveMinimumDuration(preferences.minimumDurationSeconds)
+            model.refresh(model.state.value.hasPermission, force = true, userRequested = true)
+        },
         { model.state.value.hasPermission },
         playback,
         saved,
@@ -667,7 +687,8 @@ internal class CollectionPresenter(
             return
         }
         val list = browseList ?: LibraryBrowseList(
-            context, viewMode == LibraryViewMode.GRID, artwork, ::openBrowseItem
+            context, viewMode == LibraryViewMode.GRID, artwork,
+            model.localMusicPreferences.load().fastScroll, ::openBrowseItem
         ).also {
             browseList = it
             it.setFooterClearance(ui.footer.height)

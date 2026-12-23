@@ -37,6 +37,45 @@ internal data class Track(
 )
 
 internal class LocalAudioLibrary(private val context: Context) : LibrarySource {
+    private val localPreferences = LocalMusicPreferenceStore(context)
+
+    companion object {
+        suspend fun availableFolders(context: Context): List<String> = withContext(Dispatchers.IO) {
+            val projection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                arrayOf(MediaColumns.RELATIVE_PATH)
+            } else {
+                arrayOf(MediaColumns.DATA)
+            }
+            val permission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                Manifest.permission.READ_MEDIA_AUDIO
+            } else Manifest.permission.READ_EXTERNAL_STORAGE
+            if (context.checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) return@withContext emptyList()
+            val folders = linkedSetOf<String>()
+            val volumes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                MediaStore.getExternalVolumeNames(context)
+            } else setOf("external")
+            for (volume in volumes) {
+                val cursor = context.contentResolver.query(Media.getContentUri(volume), projection, null, null, null)
+                    ?: continue
+                cursor.use {
+                    val column = projection[0]
+                    while (cursor.moveToNext()) {
+                        val path = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            cursor.getString(cursor.getColumnIndexOrThrow(column))
+                        } else {
+                            cursor.getString(cursor.getColumnIndexOrThrow(column))
+                                ?.substringBeforeLast('/', "")
+                                ?.substringAfter("/storage/", "")
+                                ?.let { "$it/" }
+                        }
+                        path?.takeIf(String::isNotBlank)?.let(folders::add)
+                    }
+                }
+            }
+            folders.toList().sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it })
+        }
+    }
+
     private data class AudioTags(
         val embedded: EmbeddedTags,
         val sampleRateHz: Int?,
@@ -62,6 +101,9 @@ internal class LocalAudioLibrary(private val context: Context) : LibrarySource {
                 addAll(listOf(MediaColumns.ALBUM_ARTIST, MediaColumns.DISC_NUMBER, MediaColumns.GENRE, MediaColumns.BITRATE))
                 add(MediaColumns.GENERATION_MODIFIED)
             }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) add(MediaColumns.RELATIVE_PATH)
+            else add(MediaColumns.DATA)
+            add(Media.IS_MUSIC)
         }.toTypedArray()
         val entries = mutableListOf<TrackEntity>()
         val digest = MessageDigest.getInstance("SHA-256")
@@ -111,6 +153,22 @@ internal class LocalAudioLibrary(private val context: Context) : LibrarySource {
                             cursor.number(MediaColumns.BITRATE)?.takeIf { it > 0 }
                         } else null,
                     )
+                    val preferences = localPreferences.load()
+                    val relativePath = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        cursor.text(MediaColumns.RELATIVE_PATH)
+                    } else {
+                        cursor.text(MediaColumns.DATA)?.substringBeforeLast('/', "")
+                            ?.substringAfter("/storage/", "")
+                            ?.let { "$it/" }
+                    }
+                    val excluded = preferences.excludedFolders.any { folder ->
+                        relativePath?.startsWith(folder, ignoreCase = true) == true
+                    }
+                    val minimumDuration = preferences.minimumDurationSeconds * 1000L
+                    val tooShort = minimumDuration > 0 &&
+                        (entry.durationMs ?: 0L) in 1 until minimumDuration
+                    val nonMusic = preferences.filterNonMusic && isNonMusicAudio(cursor)
+                    if (excluded || tooShort || nonMusic) continue
                     val generation = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                         cursor.number(MediaColumns.GENERATION_MODIFIED)
                     } else null
@@ -248,6 +306,27 @@ internal class LocalAudioLibrary(private val context: Context) : LibrarySource {
             entry.albumId, entry.albumArtist, entry.discNumber, entry.genre, entry.durationMs, entry.mimeType, entry.bitrateBps,
         ))
         return android.util.Base64.encodeToString(digest.digest(values.toString().toByteArray(Charsets.UTF_8)), android.util.Base64.NO_WRAP)
+    }
+
+    private fun isNonMusicAudio(cursor: Cursor): Boolean {
+        val mime = try {
+            cursor.text(Media.MIME_TYPE)?.lowercase()
+        } catch (_: RuntimeException) {
+            null
+        }
+        val commonMusicMime = mime in setOf(
+            "audio/flac", "audio/x-flac", "audio/mpeg", "audio/mpeg-l3", "audio/mp3",
+            "audio/wav", "audio/x-wav", "audio/opus", "audio/ogg", "audio/vorbis",
+            "audio/mp4", "audio/x-m4a", "audio/aac", "audio/x-aac",
+        )
+        if (commonMusicMime) return false
+        val isMusic = try {
+            if (cursor.getColumnIndex(Media.IS_MUSIC) >= 0) cursor.getInt(cursor.getColumnIndex(Media.IS_MUSIC))
+            else null
+        } catch (_: RuntimeException) {
+            null
+        }
+        return isMusic == 0
     }
 
     private fun canOpen(uri: Uri): Boolean = try {
