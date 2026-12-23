@@ -2,7 +2,6 @@ package com.takto.app.library
 
 import android.animation.ValueAnimator
 import android.content.Context
-import android.graphics.Rect
 import android.util.AttributeSet
 import android.view.View
 import android.view.animation.AccelerateDecelerateInterpolator
@@ -85,7 +84,6 @@ internal class BrowseEdgeColumn(context: Context, attrs: AttributeSet) : EdgeCol
     override val floats get() = !message.isVisible && body.isVisible && results?.isVisible == true
     override val drawHeaderScrim = false
     private val scrollThreshold = (12 * resources.displayMetrics.density).roundToInt().coerceAtLeast(1)
-    private val headerClip = Rect()
     private var observedResults: LibraryBrowseList? = null
     private var headerHeight = 0
     private var collapseFraction = 0f
@@ -179,12 +177,6 @@ internal class BrowseEdgeColumn(context: Context, attrs: AttributeSet) : EdgeCol
     private fun applyHeaderPosition() {
         val offset = (headerHeight * collapseFraction).roundToInt()
         header.translationY = -offset.toFloat()
-        if (offset == 0) {
-            header.clipBounds = null
-        } else {
-            headerClip.set(0, offset, header.measuredWidth, headerHeight)
-            header.clipBounds = headerClip
-        }
     }
 
     private fun resetHeader() {
@@ -195,7 +187,6 @@ internal class BrowseEdgeColumn(context: Context, attrs: AttributeSet) : EdgeCol
         scrollDirection = 0
         scrollDistance = 0
         header.translationY = 0f
-        header.clipBounds = null
     }
 }
 
