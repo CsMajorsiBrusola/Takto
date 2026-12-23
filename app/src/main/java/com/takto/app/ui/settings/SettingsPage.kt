@@ -525,6 +525,7 @@ internal class SettingsPage(
         }
         host.addView(card().apply {
             when (selected) {
+                Page.LOCAL -> Unit
                 Page.PLAYBACK -> {
                     append(note(R.string.settings_session, R.string.settings_session_summary).apply { id = R.id.settings_session_row })
                     append(row(R.string.settings_shuffle, R.drawable.ic_player_shuffle,
@@ -745,9 +746,11 @@ internal class SettingsPage(
             LinearLayout.LayoutParams(dp(16), dp(16)))
     }
 
-    private fun disclosureChildChevron(view: View): View? =
-        (view as? ViewGroup)?.takeIf { it.childCount > 0 }
-            ?.getChildAt(it.childCount - 1)
+    private fun disclosureChildChevron(view: View): View? {
+        val group = view as? ViewGroup ?: return null
+        if (group.childCount == 0) return null
+        return group.getChildAt(group.childCount - 1)
+    }
 
     private fun folderRow(name: String, status: Int, action: () -> Unit): View =
         LinearLayout(context).apply {
