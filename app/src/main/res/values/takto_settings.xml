@@ -67,6 +67,8 @@
     <string name="settings_minimum_duration">Ignore short audio</string>
     <string name="settings_folder_included">Included</string>
     <string name="settings_folder_excluded">Excluded</string>
+    <string name="settings_folder_manage">Manage included folders</string>
+    <string name="settings_no_music_folders">No music folders found</string>
     <string name="library_minimum_15">15 seconds</string>
     <string name="library_minimum_30">30 seconds</string>
     <string name="library_minimum_45">45 seconds</string>

@@ -411,7 +411,7 @@ internal class SettingsPage(
         activity?.let { PreferredNameDialog.show(it) }
     }
 
-    private fun localMusicPreferencesRows(): View {
+    private fun localMusicPreferencesCard(): View {
         val preferences = loadLocalPreferences()
         val host = card()
         host.append(row(R.string.settings_fast_scroll, R.drawable.ic_library_mode_list,
@@ -441,31 +441,86 @@ internal class SettingsPage(
             ))
             rebuild()
         })
-        host.append(note(R.string.settings_music_folders))
+        return host
+    }
+
+    private fun localMusicFoldersDisclosure(): View {
+        val preferences = loadLocalPreferences()
         val activity = generateSequence(context) { (it as? ContextWrapper)?.baseContext }
             .filterIsInstance<AppCompatActivity>()
             .firstOrNull()
-        activity?.lifecycleScope?.launch {
-            val folders = musicFolders()
-            if (folders.isEmpty()) return@launch
-            val excluded = preferences.excludedFolders
-            folders.forEach { folder ->
-                val included = folder !in excluded
-                val displayName = folder.trim('/').substringAfterLast('/', folder.trim('/'))
-                host.append(folderRow(displayName,
-                    if (included) R.string.settings_folder_included else R.string.settings_folder_excluded) {
-                    val next = if (included) excluded + folder else excluded - folder
-                    saveFolderExclusions(next)
-                    rebuild()
-                })
+        val foldersCard = card()
+        foldersCard.isVisible = false
+        var loaded = false
+        var disclosure: View? = null
+        disclosure = row(R.string.settings_music_folders, R.drawable.ic_settings_music,
+            subtitle = R.string.settings_folder_manage) {
+            val opening = !foldersCard.isVisible
+            foldersCard.isVisible = opening
+            val arrow = disclosure?.let(::disclosureChildChevron)
+            arrow?.animate()?.cancel()
+            arrow?.rotation = if (opening) 0f else -90f
+            if (opening && !loaded) {
+                loaded = true
+                activity?.lifecycleScope?.launch {
+                    val folders = musicFolders()
+                    if (folders.isEmpty()) {
+                        foldersCard.append(note(R.string.settings_no_music_folders))
+                        return@launch
+                    }
+                    val excluded = preferences.excludedFolders
+                    folders.forEach { folder ->
+                        val included = folder !in excluded
+                        val displayName = folder.trim('/').substringAfterLast('/', folder.trim('/'))
+                        foldersCard.append(folderRow(displayName,
+                            if (included) R.string.settings_folder_included else R.string.settings_folder_excluded) {
+                            val next = if (included) excluded + folder else excluded - folder
+                            saveFolderExclusions(next)
+                            rebuild()
+                        })
+                    }
+                }
             }
         }
-        return host
+        val summary = card()
+        summary.append(disclosure)
+        return column().apply {
+            addView(summary)
+            addView(foldersCard, LinearLayout.LayoutParams(-1, -2).apply {
+                topMargin = dp(4)
+            })
+        }
     }
 
     private fun fillSubpage(host: LinearLayout, selected: Page) {
         if (selected == Page.CREDITS) {
             host.addView(creditsPage())
+            return
+        }
+        if (selected == Page.LOCAL) {
+            host.addView(card().apply {
+                append(row(R.string.settings_refresh, R.drawable.ic_library_refresh, action = refresh).apply { id = R.id.settings_refresh_row })
+                append(row(R.string.settings_full_rescan, R.drawable.ic_library_refresh, action = fullRescan))
+                append(row(R.string.settings_rebuild_library, R.drawable.ic_settings_music) {
+                    AlertDialog.Builder(context)
+                        .setTitle(R.string.settings_rebuild_confirm_title)
+                        .setMessage(R.string.settings_rebuild_confirm)
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .setPositiveButton(R.string.settings_rebuild_confirm_action) { _, _ -> rebuildLibrary() }
+                        .show()
+                })
+            }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+            host.addView(localMusicPreferencesCard(),
+                LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+            host.addView(localMusicFoldersDisclosure(),
+                LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+            host.addView(card().apply {
+                append(row(R.string.settings_music_access, R.drawable.ic_nav_library,
+                    subtitle = R.string.settings_music_denied, onSubtitle = { permissionStatus = it }) {
+                    context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.fromParts("package", context.packageName, null)))
+                }.apply { id = R.id.settings_music_access_row })
+            })
             return
         }
         host.addView(card().apply {
@@ -478,23 +533,6 @@ internal class SettingsPage(
                     append(row(R.string.settings_repeat, R.drawable.ic_player_repeat,
                         subtitle = R.string.settings_off, onSubtitle = { repeatStatus = it },
                         action = playback::cycleRepeat).apply { id = R.id.settings_repeat_row })
-                }
-                Page.LOCAL -> {
-                    append(row(R.string.settings_refresh, R.drawable.ic_library_refresh, action = refresh).apply { id = R.id.settings_refresh_row })
-                    append(row(R.string.settings_full_rescan, R.drawable.ic_library_refresh, action = fullRescan))
-                    append(row(R.string.settings_rebuild_library, R.drawable.ic_settings_music) {
-                        AlertDialog.Builder(context)
-                            .setTitle(R.string.settings_rebuild_confirm_title)
-                            .setMessage(R.string.settings_rebuild_confirm)
-                            .setNegativeButton(android.R.string.cancel, null)
-                            .setPositiveButton(R.string.settings_rebuild_confirm_action) { _, _ -> rebuildLibrary() }
-                            .show()
-                    })
-                    append(localMusicPreferencesRows())
-                    append(row(R.string.settings_music_access, R.drawable.ic_nav_library,
-                        subtitle = R.string.settings_music_denied, onSubtitle = { permissionStatus = it }) {
-                        context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
-                    }.apply { id = R.id.settings_music_access_row })
                 }
                 Page.ABOUT -> {
                     append(note(R.string.settings_brand, R.string.settings_tagline))
@@ -706,6 +744,10 @@ internal class SettingsPage(
         addView(icon(R.drawable.ic_player_chevron).apply { rotation = -90f },
             LinearLayout.LayoutParams(dp(16), dp(16)))
     }
+
+    private fun disclosureChildChevron(view: View): View? =
+        (view as? ViewGroup)?.takeIf { it.childCount > 0 }
+            ?.getChildAt(it.childCount - 1)
 
     private fun folderRow(name: String, status: Int, action: () -> Unit): View =
         LinearLayout(context).apply {
