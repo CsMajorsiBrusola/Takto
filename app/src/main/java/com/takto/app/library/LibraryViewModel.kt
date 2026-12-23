@@ -54,8 +54,9 @@ internal data class LibraryState(
 }
 
 internal class LibraryViewModel(application: Application) : AndroidViewModel(application) {
-    val appearancePreferences = LibraryAppearancePreferences(application)
-    val localMusicPreferences = LocalMusicPreferenceStore(application)
+    private val app = application
+    val appearancePreferences = LibraryAppearancePreferences(app)
+    val localMusicPreferences = LocalMusicPreferenceStore(app)
     val artworkPalettes = ArtworkPaletteCache()
     private val mutablePlaybackPalette = MutableStateFlow<ArtworkPalette?>(null)
     val playbackPalette = mutablePlaybackPalette.asStateFlow()
@@ -65,7 +66,7 @@ internal class LibraryViewModel(application: Application) : AndroidViewModel(app
     }
 
     var focusedArtwork: FocusedLibraryArtwork? = null
-    val playlists = (application as TaktoApplication).playlistRepository
+    val playlists = (app as TaktoApplication).playlistRepository
     var playlistDraft: PlaylistDraft? = null
     private val mutablePlaylistResult = MutableStateFlow<Boolean?>(null)
     val playlistResult = mutablePlaylistResult.asStateFlow()
@@ -87,17 +88,17 @@ internal class LibraryViewModel(application: Application) : AndroidViewModel(app
     fun acknowledgePlaylistResult() { mutablePlaylistResult.value = null }
 
     var savedPlaylistKey: String? = null
-    private val library = (application as TaktoApplication).libraryRepository
+    private val library = (app as TaktoApplication).libraryRepository
     fun observeRecentlyAddedTracklist() = library.observeRecentlyAddedTracklist()
     suspend fun cachedMetadata(track: Track) = library.cachedMetadata(track)
-    private val browsePreferences = application.getSharedPreferences("library_browse", 0)
-    val homeCollectionSelector = HomeCollectionSelector(application.getSharedPreferences("takto_home", 0))
-    private val likes = application.getSharedPreferences("library_song_likes", 0)
+    private val browsePreferences = app.getSharedPreferences("library_browse", 0)
+    val homeCollectionSelector = HomeCollectionSelector(app.getSharedPreferences("takto_home", 0))
+    private val likes = app.getSharedPreferences("library_song_likes", 0)
     private val mutableState = MutableStateFlow(LibraryState(
         browse = LibraryBrowseState(readBrowseOptions()),
         likedSongUris = likes.all.filterValues { it == true }.keys.toSet(),
     ))
-    val likedPlaylistTitle = application.getString(R.string.playlist_liked)
+    val likedPlaylistTitle = app.getString(R.string.playlist_liked)
 
     fun setSongLiked(uri: String, liked: Boolean) {
         likes.edit { if (liked) putBoolean(uri, true) else remove(uri) }
@@ -152,7 +153,7 @@ internal class LibraryViewModel(application: Application) : AndroidViewModel(app
     }
 
     init {
-        val resources = application.resources
+        val resources = app.resources
         viewModelScope.launch {
             combine(state, descending, ::Pair)
                 .distinctUntilChanged { (previous, direction), (next, reverse) ->
@@ -329,7 +330,7 @@ internal class LibraryViewModel(application: Application) : AndroidViewModel(app
     }
 
     suspend fun musicFolders(): List<String> =
-        LocalAudioLibrary.availableFolders(application)
+        LocalAudioLibrary.availableFolders(app)
 
     fun fullRescan(hasPermission: Boolean) {
         if (!hasPermission || refreshJob?.isActive == true) return
