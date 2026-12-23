@@ -1,12 +1,17 @@
 package com.takto.app.library
 
+import android.animation.ValueAnimator
 import android.content.Context
+import android.graphics.Rect
 import android.util.AttributeSet
 import android.view.View
+import android.view.animation.AccelerateDecelerateInterpolator
 import android.widget.LinearLayout
 import androidx.core.view.isVisible
+import com.takto.app.nonessentialAnimationsEnabled
 import com.takto.app.R
 import com.takto.app.ui.TopScrollScrim
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 internal abstract class EdgeColumn(context: Context, attrs: AttributeSet) : LinearLayout(context, attrs) {
@@ -16,6 +21,9 @@ internal abstract class EdgeColumn(context: Context, attrs: AttributeSet) : Line
     protected abstract val floats: Boolean
     protected open fun setBodyTopInset(pixels: Int) {}
     protected abstract fun clearBodyTop(pixels: Int)
+    protected open fun headerMeasured(height: Int) {}
+    protected open fun headerClearance(height: Int) = paddingTop + height
+    protected open fun headerNotFloating() {}
     protected open val drawHeaderScrim = true
 
     override fun onFinishInflate() {
@@ -35,6 +43,7 @@ internal abstract class EdgeColumn(context: Context, attrs: AttributeSet) : Line
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         if (!floats) {
+            headerNotFloating()
             clearBodyTop(0)
             super.onMeasure(widthMeasureSpec, heightMeasureSpec)
             return
@@ -43,7 +52,8 @@ internal abstract class EdgeColumn(context: Context, attrs: AttributeSet) : Line
         val height = MeasureSpec.getSize(heightMeasureSpec)
         val contentWidth = exact((width - paddingLeft - paddingRight).coerceAtLeast(0))
         header.measure(contentWidth, MeasureSpec.makeMeasureSpec(height, MeasureSpec.AT_MOST))
-        val clearance = paddingTop + header.measuredHeight
+        headerMeasured(header.measuredHeight)
+        val clearance = headerClearance(header.measuredHeight)
         setBodyTopInset(paddingTop)
         clearBodyTop(clearance)
         body.measure(contentWidth, exact((height - paddingBottom).coerceAtLeast(0)))
@@ -74,9 +84,118 @@ internal class BrowseEdgeColumn(context: Context, attrs: AttributeSet) : EdgeCol
     private val message by lazy { findViewById<View>(R.id.message) }
     override val floats get() = !message.isVisible && body.isVisible && results?.isVisible == true
     override val drawHeaderScrim = false
+    private val scrollThreshold = (12 * resources.displayMetrics.density).roundToInt().coerceAtLeast(1)
+    private val headerClip = Rect()
+    private var observedResults: LibraryBrowseList? = null
+    private var headerHeight = 0
+    private var collapseFraction = 0f
+    private var targetCollapseFraction = 0f
+    private var headerAnimator: ValueAnimator? = null
+    private var scrollDirection = 0
+    private var scrollDistance = 0
+
+    override fun headerMeasured(height: Int) {
+        observeResults()
+        headerHeight = height
+        applyHeaderPosition()
+    }
+
+    override fun headerClearance(height: Int) =
+        paddingTop + (height * (1f - collapseFraction)).roundToInt()
+
+    override fun headerNotFloating() {
+        observedResults?.onHeaderScroll = null
+        observedResults = null
+        resetHeader()
+    }
 
     override fun clearBodyTop(pixels: Int) {
         results?.setHeaderClearance(pixels)
+    }
+
+    override fun onDetachedFromWindow() {
+        headerAnimator?.cancel()
+        headerAnimator = null
+        super.onDetachedFromWindow()
+    }
+
+    private fun observeResults() {
+        val current = results
+        if (observedResults === current) return
+        observedResults?.onHeaderScroll = null
+        observedResults = current
+        current?.onHeaderScroll = ::onBrowseScroll
+        scrollDirection = 0
+        scrollDistance = 0
+    }
+
+    private fun onBrowseScroll(delta: Int, atTop: Boolean) {
+        if (!floats) return
+        if (atTop) {
+            scrollDirection = 0
+            scrollDistance = 0
+            animateHeaderTo(0f)
+            return
+        }
+        if (delta == 0) return
+        val direction = delta.compareTo(0)
+        if (direction != scrollDirection) {
+            scrollDirection = direction
+            scrollDistance = 0
+        }
+        scrollDistance = (scrollDistance + abs(delta)).coerceAtMost(scrollThreshold)
+        if (scrollDistance < scrollThreshold) return
+        scrollDistance = 0
+        animateHeaderTo(if (direction > 0) 1f else 0f)
+    }
+
+    private fun animateHeaderTo(target: Float) {
+        if (targetCollapseFraction == target &&
+            (headerAnimator?.isRunning == true || collapseFraction == target)
+        ) return
+        targetCollapseFraction = target
+        headerAnimator?.cancel()
+        headerAnimator = null
+        val distance = abs(target - collapseFraction)
+        if (distance == 0f) return
+        if (!context.nonessentialAnimationsEnabled() || headerHeight == 0 || !isLaidOut) {
+            setCollapseFraction(target)
+            return
+        }
+        headerAnimator = ValueAnimator.ofFloat(collapseFraction, target).apply {
+            duration = (280 * distance).toLong().coerceAtLeast(1L)
+            interpolator = AccelerateDecelerateInterpolator()
+            addUpdateListener { setCollapseFraction(it.animatedValue as Float) }
+            start()
+        }
+    }
+
+    private fun setCollapseFraction(value: Float) {
+        collapseFraction = value
+        applyHeaderPosition()
+        clearBodyTop(headerClearance(headerHeight))
+    }
+
+    private fun applyHeaderPosition() {
+        val offset = (headerHeight * collapseFraction).roundToInt()
+        header.translationY = -offset.toFloat()
+        if (offset == 0) {
+            header.clipBounds = null
+        } else {
+            headerClip.set(0, offset, header.measuredWidth, headerHeight)
+            header.clipBounds = headerClip
+        }
+    }
+
+    private fun resetHeader() {
+        headerAnimator?.cancel()
+        headerAnimator = null
+        collapseFraction = 0f
+        targetCollapseFraction = 0f
+        scrollDirection = 0
+        scrollDistance = 0
+        header.translationY = 0f
+        header.clipBounds = null
     }
 }
 

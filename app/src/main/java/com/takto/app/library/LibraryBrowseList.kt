@@ -42,6 +42,9 @@ internal class LibraryBrowseList(
     private var albums = emptyList<Album>()
     private var anchor = -1
     private var scrolling = false
+    private var previousTopRow: Int? = null
+    private var previousTopOffset = 0
+    var onHeaderScroll: ((delta: Int, atTop: Boolean) -> Unit)? = null
     val focusedKey: String?
         get() {
             val index = if (childCount == 0 || anchor in firstVisiblePosition..lastVisiblePosition)
@@ -90,7 +93,28 @@ internal class LibraryBrowseList(
                 }
             }
 
-            override fun onScroll(view: AbsListView, first: Int, visible: Int, total: Int) = Unit
+            override fun onScroll(view: AbsListView, first: Int, visible: Int, total: Int) {
+                val firstChild = getChildAt(0) ?: run {
+                    previousTopRow = null
+                    return
+                }
+                val row = first / numColumns.coerceAtLeast(1)
+                val topOffset = firstChild.top - paddingTop
+                val atTop = first == 0 && topOffset >= 0
+                val previousRow = previousTopRow
+                if (atTop) {
+                    onHeaderScroll?.invoke(0, true)
+                } else if (scrolling && previousRow != null) {
+                    val delta = if (row == previousRow) {
+                        previousTopOffset - topOffset
+                    } else {
+                        (row - previousRow) * (firstChild.height + verticalSpacing)
+                    }
+                    if (delta != 0) onHeaderScroll?.invoke(delta, false)
+                }
+                previousTopRow = row
+                previousTopOffset = topOffset
+            }
         })
     }
 
@@ -117,6 +141,7 @@ internal class LibraryBrowseList(
         val changed = items !== albums
         albums = items
         anchor = next
+        if (changed) previousTopRow = null
         if (changed) cells.notifyDataSetChanged()
         if (items.isNotEmpty()) {
             // Position the row even in touch mode, where selection alone may only restore focus.
