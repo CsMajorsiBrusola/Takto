@@ -660,7 +660,7 @@ internal class SettingsPage(
                     autoLinkMask = android.text.util.Linkify.WEB_URLS
                     setLinkTextColor(champagne)
                     linksClickable = true
-                    isTextSelectable = true
+                    setTextIsSelectable(true)
                 }
             }
             addView(view, LinearLayout.LayoutParams(-1, -2).apply {
