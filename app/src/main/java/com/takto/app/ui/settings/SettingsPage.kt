@@ -581,6 +581,7 @@ internal class SettingsPage(
     private fun applicationFooter() = column().apply {
         gravity = Gravity.CENTER
         setPadding(dp(12), dp(8), dp(12), dp(12))
+        val muted = context.getColor(R.color.takto_portrait_secondary)
         val text = SpannableStringBuilder().apply {
             appendFooterLink(this, R.string.settings_footer_github) {
                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/CsMajorsiBrusola/Takto")))
