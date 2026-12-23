@@ -715,7 +715,7 @@ internal class CollectionPresenter(
         if (statusInset == top) return
         statusInset = top
         home.setTopOverlay(top, homeBackdrop.topTint)
-        settings.setTopOverlay(top, appSurfaceColor)
+        settings.setTopInset(top)
         global.setTopEdge(top, appSurfaceColor)
         ui.libraryStage.setTopEdge(top, appSurfaceColor)
     }

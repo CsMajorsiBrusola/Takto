@@ -40,7 +40,6 @@ import com.takto.app.R
 import com.takto.app.databinding.SearchInputBinding
 import com.takto.app.playback.PlaybackConnection
 import com.takto.app.playback.PlaybackState
-import com.takto.app.ui.TopScrollScrim
 import com.takto.app.ui.personalization.PreferredNameDialog
 import com.takto.app.ui.pillAnimationsEnabled
 import kotlin.math.roundToInt
@@ -97,9 +96,7 @@ internal class SettingsPage(
     private var clearance = 0
     private var keyboardOverlap = 0
     private var topInset = 0
-    private var scrimColor = AppThemeSettings.surfaceColor(context)
     private var header: LinearLayout? = null
-    private var scrim: TopScrollScrim? = null
     private var scroll: ScrollView? = null
     private val appearanceContentBottomPadding = (appearance as ScrollView).getChildAt(0)?.paddingBottom ?: 0
     private var permissionStatus: TextView? = null
@@ -177,11 +174,7 @@ internal class SettingsPage(
         applyBottomPadding()
     }
 
-    fun setTopOverlay(inset: Int, color: Int) {
-        if (scrimColor != color) {
-            scrimColor = color
-            scrim?.setColor(color)
-        }
+    fun setTopInset(inset: Int) {
         if (topInset == inset) return
         topInset = inset
         header?.setPadding(0, inset, 0, 0)
@@ -238,7 +231,10 @@ internal class SettingsPage(
         val frame = FrameLayout(context)
         screen = frame
         addView(frame, LayoutParams(-1, -1))
-        val heading = column().apply { setPadding(0, topInset, 0, 0) }
+        val heading = column().apply {
+            setPadding(0, topInset, 0, 0)
+            setBackgroundColor(AppThemeSettings.surfaceColor(context))
+        }
         header = heading
         val selected = page
         val title = LinearLayout(context).apply {
@@ -300,10 +296,6 @@ internal class SettingsPage(
             }
         } else {
             appearance.isVisible = true
-        }
-        scrim = TopScrollScrim(context).apply {
-            setColor(scrimColor)
-            frame.addView(this, LayoutParams(-1, 0, Gravity.TOP))
         }
         frame.addView(heading, LayoutParams(-1, -2, Gravity.TOP))
         applyContentWidth()
