@@ -644,7 +644,7 @@ internal class SettingsPage(
                     if (android.os.Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
                 } else {
                     if (clause != null) {
-                        text = android.text.SpannableString(text).apply {
+                        this.text = android.text.SpannableString(text).apply {
                             setSpan(
                                 android.text.style.StyleSpan(android.graphics.Typeface.BOLD),
                                 0,
@@ -660,7 +660,7 @@ internal class SettingsPage(
                     autoLinkMask = android.text.util.Linkify.WEB_URLS
                     setLinkTextColor(champagne)
                     linksClickable = true
-                    textIsSelectable = true
+                    isTextSelectable = true
                 }
             }
             addView(view, LinearLayout.LayoutParams(-1, -2).apply {
