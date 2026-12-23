@@ -453,7 +453,7 @@ internal class SettingsPage(
         foldersCard.isVisible = false
         var loaded = false
         var disclosure: View? = null
-        disclosure = row(R.string.settings_music_folders, R.drawable.ic_settings_music,
+        disclosure = row(R.string.settings_music_folders, R.drawable.ic_folder_outline,
             subtitle = R.string.settings_folder_manage) {
             val opening = !foldersCard.isVisible
             foldersCard.isVisible = opening
@@ -498,7 +498,7 @@ internal class SettingsPage(
             return
         }
         if (selected == Page.LOCAL) {
-            host.addView(card().apply {
+            addLocalSection(host, R.string.settings_library_maintenance, card().apply {
                 append(row(R.string.settings_refresh, R.drawable.ic_library_refresh, action = refresh).apply { id = R.id.settings_refresh_row })
                 append(row(R.string.settings_full_rescan, R.drawable.ic_library_refresh, action = fullRescan))
                 append(row(R.string.settings_rebuild_library, R.drawable.ic_settings_music) {
@@ -509,12 +509,10 @@ internal class SettingsPage(
                         .setPositiveButton(R.string.settings_rebuild_confirm_action) { _, _ -> rebuildLibrary() }
                         .show()
                 })
-            }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
-            host.addView(localMusicPreferencesCard(),
-                LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
-            host.addView(localMusicFoldersDisclosure(),
-                LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
-            host.addView(card().apply {
+            })
+            addLocalSection(host, R.string.settings_library_preferences, localMusicPreferencesCard())
+            addLocalSection(host, R.string.settings_music_sources, localMusicFoldersDisclosure())
+            addLocalSection(host, R.string.settings_permissions, card().apply {
                 append(row(R.string.settings_music_access, R.drawable.ic_nav_library,
                     subtitle = R.string.settings_music_denied, onSubtitle = { permissionStatus = it }) {
                     context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
@@ -523,6 +521,7 @@ internal class SettingsPage(
             })
             return
         }
+
         host.addView(card().apply {
             when (selected) {
                 Page.LOCAL -> Unit
@@ -559,6 +558,22 @@ internal class SettingsPage(
                 Page.APPEARANCE -> Unit
                 Page.CREDITS -> Unit
             }
+        })
+    }
+
+    private fun addLocalSection(host: LinearLayout, title: Int, content: View) {
+        host.addView(label(title, 12f, champagne).apply {
+            typeface = android.graphics.Typeface.create(
+                "sans-serif-medium", android.graphics.Typeface.NORMAL,
+            )
+            letterSpacing = .04f
+            setPadding(dp(4), dp(8), 0, dp(6))
+            if (android.os.Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
+        }, LinearLayout.LayoutParams(-1, -2))
+        host.addView(content, LinearLayout.LayoutParams(-1, -2).apply {
+            marginStart = dp(4)
+            marginEnd = dp(4)
+            bottomMargin = dp(12)
         })
     }
 
