@@ -23,7 +23,6 @@
     <string name="settings_credits_open_source_licenses">Open-source Licenses</string>
     <string name="settings_credits_closing">For those who still believe in owning their music.</string>
     <string name="settings_credits_closing_subtitle">Built with passion. Designed for listening.</string>
-    <string name="settings_footer_brand_version">Takto. v%1$s</string>
     <string name="settings_footer_github">GitHub</string>
     <string name="settings_footer_credits">Credits</string>
     <string name="appearance_theme">Theme</string>
