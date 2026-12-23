@@ -680,7 +680,7 @@ internal class SettingsPage(
         id: Int,
         onChange: (Int) -> Unit,
     ): View {
-        val value = label(12f, champagne)
+        val value = label(0, 12f, champagne)
         fun render(seconds: Int) {
             value.text = when (seconds) {
                 0 -> context.getString(R.string.settings_playback_off)
