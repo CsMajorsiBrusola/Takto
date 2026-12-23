@@ -34,7 +34,6 @@ import androidx.core.view.isVisible
 import androidx.core.widget.TextViewCompat
 import androidx.core.widget.doAfterTextChanged
 import androidx.media3.common.Player
-import com.takto.app.AppThemeSettings
 import com.takto.app.BuildConfig
 import com.takto.app.R
 import com.takto.app.databinding.SearchInputBinding
@@ -200,7 +199,6 @@ internal class SettingsPage(
                     it.setPadding(0, heading.measuredHeight, 0, it.paddingBottom)
                 }
             }
-            scrim?.layoutParams?.height = heading.measuredHeight + dp(16)
         }
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
@@ -233,7 +231,6 @@ internal class SettingsPage(
         addView(frame, LayoutParams(-1, -1))
         val heading = column().apply {
             setPadding(0, topInset, 0, 0)
-            setBackgroundColor(AppThemeSettings.surfaceColor(context))
         }
         header = heading
         val selected = page

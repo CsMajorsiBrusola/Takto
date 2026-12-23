@@ -5,7 +5,6 @@ import android.util.AttributeSet
 import android.view.View
 import android.widget.LinearLayout
 import androidx.core.view.isVisible
-import com.takto.app.AppThemeSettings
 import com.takto.app.R
 import com.takto.app.ui.TopScrollScrim
 import kotlin.math.roundToInt
@@ -18,17 +17,12 @@ internal abstract class EdgeColumn(context: Context, attrs: AttributeSet) : Line
     protected open fun setBodyTopInset(pixels: Int) {}
     protected abstract fun clearBodyTop(pixels: Int)
     protected open val drawHeaderScrim = true
-    protected open val solidHeaderBackground = false
 
     override fun onFinishInflate() {
         super.onFinishInflate()
         clipToPadding = false
         header.translationZ = 2f
         scrim.translationZ = 1f
-        if (solidHeaderBackground) {
-            header.setBackgroundColor(AppThemeSettings.surfaceColor(context))
-            header.outlineProvider = null
-        }
         if (drawHeaderScrim) addView(scrim, LayoutParams(LayoutParams.MATCH_PARENT, 0))
     }
 
@@ -80,7 +74,6 @@ internal class BrowseEdgeColumn(context: Context, attrs: AttributeSet) : EdgeCol
     private val message by lazy { findViewById<View>(R.id.message) }
     override val floats get() = !message.isVisible && body.isVisible && results?.isVisible == true
     override val drawHeaderScrim = false
-    override val solidHeaderBackground = true
 
     override fun clearBodyTop(pixels: Int) {
         results?.setHeaderClearance(pixels)
