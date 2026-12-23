@@ -177,10 +177,10 @@ internal class SettingsPage(
         applyBottomPadding()
     }
 
-    fun setTopOverlay(inset: Int, color: Int, animateColor: Boolean = false) {
+    fun setTopOverlay(inset: Int, color: Int) {
         if (scrimColor != color) {
             scrimColor = color
-            scrim?.setColor(color, animateColor)
+            scrim?.setColor(color)
         }
         if (topInset == inset) return
         topInset = inset

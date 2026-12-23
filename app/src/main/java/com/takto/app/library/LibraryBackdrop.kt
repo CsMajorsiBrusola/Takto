@@ -21,8 +21,8 @@ import kotlin.math.roundToInt
 internal class LibraryBackdrop(private val context: Context) : Drawable() {
     private data class Surface(val style: LibraryBackgroundStyle, val first: Int, val second: Int)
 
-    private var carbonColor = AppThemeSettings.surfaceColor(context)
-    private var carbon = Surface(LibraryBackgroundStyle.CARBON, carbonColor, carbonColor)
+    private val carbonColor = AppThemeSettings.surfaceColor(context)
+    private val carbon = Surface(LibraryBackgroundStyle.CARBON, carbonColor, carbonColor)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var source = carbon
     private var target = carbon
@@ -40,13 +40,7 @@ internal class LibraryBackdrop(private val context: Context) : Drawable() {
             else -> target.first
         }
 
-    fun show(
-        appearance: LibraryAppearance,
-        palette: ArtworkPalette?,
-        animate: Boolean = true,
-        transitionDurationMs: Long = 175L,
-    ) {
-        refreshThemeSurface()
+    fun show(appearance: LibraryAppearance, palette: ArtworkPalette?, animate: Boolean = true) {
         val next = surface(appearance, palette)
         if (next == target) {
             if (!animate) finishTransition()
@@ -69,7 +63,7 @@ internal class LibraryBackdrop(private val context: Context) : Drawable() {
         progress = 0f
         updateShaders()
         animator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = transitionDurationMs
+            duration = 175L
             addUpdateListener {
                 progress = it.animatedValue as Float
                 invalidateSelf()
@@ -151,13 +145,6 @@ internal class LibraryBackdrop(private val context: Context) : Drawable() {
             LibraryBackgroundStyle.AMBIENT_GLOW -> Surface(appearance.style,
                 tint(palette.strong, intensity), tint(palette.muted, intensity * .46f))
         }
-    }
-
-    private fun refreshThemeSurface() {
-        val next = AppThemeSettings.surfaceColor(context)
-        if (next == carbonColor) return
-        carbonColor = next
-        carbon = Surface(LibraryBackgroundStyle.CARBON, next, next)
     }
 
     private fun tint(color: Int, intensity: Float): Int {

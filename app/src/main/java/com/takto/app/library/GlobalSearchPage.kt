@@ -120,8 +120,8 @@ internal class GlobalSearchPage(
         display(null)
     }
 
-    fun setTopEdge(top: Int, color: Int, animateColor: Boolean = false) {
-        scrim.setColor(color, animateColor)
+    fun setTopEdge(top: Int, color: Int) {
+        scrim.setColor(color)
         if (topInset == top && left.paddingTop != 0) return
         topInset = top
         val clearance = top + headerHeight

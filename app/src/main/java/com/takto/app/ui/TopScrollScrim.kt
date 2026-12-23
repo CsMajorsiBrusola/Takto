@@ -1,6 +1,5 @@
 package com.takto.app.ui
 
-import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.LinearGradient
@@ -9,42 +8,20 @@ import android.graphics.Shader
 import android.view.View
 import androidx.core.graphics.ColorUtils
 import com.takto.app.AppThemeSettings
-import com.takto.app.nonessentialAnimationsEnabled
 
 /** A non-interactive fade behind persistent controls and system status icons. */
 internal class TopScrollScrim(context: Context) : View(context) {
     private val paint = Paint()
     private var tint = AppThemeSettings.surfaceColor(context)
-    private var colorAnimator: ValueAnimator? = null
 
     init {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 
-    fun setColor(color: Int, animate: Boolean = false) {
+    fun setColor(color: Int) {
         if (tint == color) return
-        colorAnimator?.cancel()
-        colorAnimator = null
-        if (animate && context.nonessentialAnimationsEnabled()) {
-            val start = tint
-            colorAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = 300L
-                addUpdateListener {
-                    tint = ColorUtils.blendARGB(start, color, it.animatedValue as Float)
-                    updateGradient()
-                }
-                start()
-            }
-            return
-        }
         tint = color
         updateGradient()
-    }
-
-    override fun onDetachedFromWindow() {
-        colorAnimator?.cancel()
-        colorAnimator = null
-        super.onDetachedFromWindow()
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {

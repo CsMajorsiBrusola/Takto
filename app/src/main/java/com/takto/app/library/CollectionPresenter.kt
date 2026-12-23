@@ -97,7 +97,7 @@ internal class CollectionPresenter(
     private var lastLibrary: LibraryState? = null
     private var lastPlayer: PlaybackState? = null
     private var active = false
-    private val appearance = LibraryAppearanceController(ui, model, scope, ::syncAdaptiveInsets)
+    private val appearance = LibraryAppearanceController(ui, model, scope)
     private val trackMotion = TrackSelectionMotion(ui, ::syncBack)
     private var playlistModal = false
     private var singerKey = saved?.getString("collection.singer")
@@ -175,20 +175,14 @@ internal class CollectionPresenter(
     private fun syncFlowActive() {
         val enabled = active && ui.browse.isVisible && (!playlistModal || detail != null)
         val deck = destination == Destination.LIBRARY && viewMode == LibraryViewMode.FLOW
-        val libraryBrowse = destination == Destination.LIBRARY && detail == null && ui.browse.isVisible
-        val adaptive = destination == Destination.SETTINGS ||
-            (destination == Destination.SEARCH && detail == null) ||
-            (libraryBrowse && viewMode != LibraryViewMode.FLOW)
-        appearance.show(active, deck && ui.browse.isVisible, destination == Destination.SETTINGS, adaptive,
+        appearance.show(active, deck && ui.browse.isVisible, destination == Destination.SETTINGS,
             if (detail != null) ui.trackAnchor else null)
         val backdrop = when {
             homeSlot.isVisible -> homeBackdrop
             deck -> appearance.deckBackdrop
-            adaptive -> appearance.adaptiveBackdrop
             else -> appBackdrop
         }
         if (ui.root.background !== backdrop) ui.root.background = backdrop
-        syncAdaptiveInsets()
         ui.flow.setActive(enabled && browseList == null)
         ui.title.suspendScroll(!enabled || ui.flow.isScrolling)
         ui.artist.suspendScroll(!enabled || ui.flow.isScrolling)
@@ -346,12 +340,6 @@ internal class CollectionPresenter(
         }
     }
 
-    private fun syncAdaptiveInsets() {
-        val color = appearance.adaptiveBackdrop.topTint
-        settings.setTopOverlay(statusInset, color, animateColor = true)
-        global.setTopEdge(statusInset, color, animateColor = true)
-    }
-
     private fun stopRecentlyAdded() {
         addedDetailJob?.cancel()
         addedDetailJob = null
@@ -381,6 +369,7 @@ internal class CollectionPresenter(
         val visible = destination == Destination.HOME && detailKey == null
         homeSlot.isVisible = visible
         home.show(visible && active)
+        home.setAdaptiveCardPalette(model.playbackPalette.value, model.appearancePreferences.load())
         if (!visible || !active) {
             homeJob?.cancel()
             homeJob = null
@@ -639,8 +628,7 @@ internal class CollectionPresenter(
         }
         scope.launch {
             model.playbackPalette.collect { palette ->
-                appearance.playbackPaletteChanged(palette)
-                syncAdaptiveInsets()
+                home.setAdaptiveCardPalette(palette, model.appearancePreferences.load())
             }
         }
     }
@@ -727,7 +715,8 @@ internal class CollectionPresenter(
         if (statusInset == top) return
         statusInset = top
         home.setTopOverlay(top, homeBackdrop.topTint)
-        syncAdaptiveInsets()
+        settings.setTopOverlay(top, appSurfaceColor)
+        global.setTopEdge(top, appSurfaceColor)
         ui.libraryStage.setTopEdge(top, appSurfaceColor)
     }
 

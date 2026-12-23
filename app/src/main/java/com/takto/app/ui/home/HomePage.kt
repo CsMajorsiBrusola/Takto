@@ -6,6 +6,7 @@ import android.content.res.Configuration
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -28,6 +29,7 @@ import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import androidx.appcompat.content.res.AppCompatResources
+import androidx.core.graphics.ColorUtils
 import androidx.core.view.ViewCompat
 import androidx.core.view.doOnLayout
 import androidx.core.view.doOnNextLayout
@@ -35,7 +37,10 @@ import androidx.core.view.isVisible
 import com.takto.app.R
 import com.takto.app.TaktoPortraitSeekBar
 import com.takto.app.library.Album
+import com.takto.app.library.ArtworkPalette
 import com.takto.app.library.ArtworkImage
+import com.takto.app.library.LibraryAppearance
+import com.takto.app.library.LibraryBackgroundStyle
 import com.takto.app.library.Track
 import com.takto.app.playback.LocalArtwork
 import com.takto.app.playback.PlaybackConnection
@@ -45,6 +50,7 @@ import com.takto.app.ui.MetadataTextView
 import com.takto.app.ui.TopScrollScrim
 import com.takto.app.ui.pillAnimationsEnabled
 import java.text.NumberFormat
+import java.util.WeakHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlin.math.roundToInt
 
@@ -69,6 +75,12 @@ internal class HomePage(
     private val ivory = context.getColor(R.color.takto_portrait_primary)
     private val graphite = context.getColor(R.color.player_graphite)
     private val carbon = context.getColor(R.color.takto_portrait_surface)
+    private data class AdaptiveCardSurface(
+        var color: Int,
+        var animator: ValueAnimator? = null,
+    )
+    private val adaptiveCardSurfaces = WeakHashMap<View, AdaptiveCardSurface>()
+    private var adaptiveCardColor = graphite
     private val side = dp(if (compact) 12 else 18)
     private val left = column()
     private val sections = column()
@@ -351,7 +363,59 @@ internal class HomePage(
     override fun onDetachedFromWindow() {
         resetSeek()
         stopSkeletonPulse()
+        adaptiveCardSurfaces.values.forEach { surface ->
+            surface.animator?.end()
+            surface.animator = null
+        }
         super.onDetachedFromWindow()
+    }
+
+    fun setAdaptiveCardPalette(palette: ArtworkPalette?, appearance: LibraryAppearance) {
+        val next = adaptiveCardColor(palette, appearance)
+        if (next == adaptiveCardColor) return
+        adaptiveCardColor = next
+        val animate = isShown && isAttachedToWindow && isLaidOut && pillAnimationsEnabled()
+        for ((view, surface) in adaptiveCardSurfaces) {
+            val background = view.background as? GradientDrawable ?: continue
+            surface.animator?.cancel()
+            surface.animator = null
+            if (!animate || surface.color == next) {
+                surface.color = next
+                background.setColor(next)
+                continue
+            }
+            val start = surface.color
+            surface.animator = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 300L
+                addUpdateListener {
+                    surface.color = ColorUtils.blendARGB(start, next, it.animatedValue as Float)
+                    background.setColor(surface.color)
+                }
+                start()
+            }
+        }
+    }
+
+    private fun adaptiveCardColor(palette: ArtworkPalette?, appearance: LibraryAppearance): Int {
+        if (palette == null || appearance.style == LibraryBackgroundStyle.CARBON) return graphite
+        val source = when (appearance.style) {
+            LibraryBackgroundStyle.CARBON -> return graphite
+            LibraryBackgroundStyle.DOMINANT_COLOR -> palette.dominant
+            LibraryBackgroundStyle.GRADIENT, LibraryBackgroundStyle.AMBIENT_GLOW -> palette.muted
+        }
+        val scale = minOf(1f, 110f / maxOf(1, Color.red(source), Color.green(source), Color.blue(source)))
+        val pigment = Color.rgb(
+            (Color.red(source) * scale).roundToInt(),
+            (Color.green(source) * scale).roundToInt(),
+            (Color.blue(source) * scale).roundToInt(),
+        )
+        val strength = LibraryAppearance.normalizeIntensity(appearance.intensity) / 100f * .65f
+        return ColorUtils.blendARGB(carbon, pigment, strength)
+    }
+
+    private fun setAdaptiveCardBackground(view: View, radius: Int) {
+        view.background = rounded(adaptiveCardColor, radius)
+        adaptiveCardSurfaces[view] = AdaptiveCardSurface(adaptiveCardColor)
     }
 
     private fun revealSeek(animate: Boolean = true) {
@@ -785,7 +849,7 @@ internal class HomePage(
     private fun pendingRow(host: LinearLayout, artworkSize: Int, rowHeight: Int) = LinearLayout(context).apply {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         gravity = Gravity.CENTER_VERTICAL
-        background = rounded(graphite, 12)
+        setAdaptiveCardBackground(this, 12)
         setPadding(dp(8), 0, dp(8), 0)
         addView(placeholder(artworkSize, artworkSize, 7))
         addView(column().apply {
@@ -845,7 +909,7 @@ internal class HomePage(
     private fun addedRow(track: Track, onPlay: () -> Unit) = AddedRow().apply {
         gravity = Gravity.CENTER_VERTICAL
         minimumHeight = dp(58)
-        background = rounded(graphite, 12)
+        setAdaptiveCardBackground(this, 12)
         layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(5) }
         setPadding(dp(8), dp(5), dp(2), dp(5))
         setOnClickListener { onPlay() }
@@ -920,7 +984,7 @@ internal class HomePage(
         onClick: () -> Unit,
     ) = LinearLayout(context).apply {
         gravity = Gravity.CENTER_VERTICAL
-        background = rounded(graphite, 15)
+        setAdaptiveCardBackground(this, 15)
         setPadding(dp(8), dp(8), dp(12), dp(8))
         setOnClickListener { onClick() }
         addView(cover, LinearLayout.LayoutParams(dp(54), dp(54)))
