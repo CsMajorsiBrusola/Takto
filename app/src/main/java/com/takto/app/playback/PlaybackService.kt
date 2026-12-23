@@ -29,6 +29,7 @@ import android.util.Log
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.takto.app.MainActivity
+import com.takto.app.R
 import com.takto.app.TaktoApplication
 import com.takto.app.library.AlbumIndex
 import com.takto.app.library.LibrarySort
