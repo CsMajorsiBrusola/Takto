@@ -2,7 +2,10 @@ package com.takto.app.playback
 
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.media.audiofx.AudioEffect
 import android.os.Bundle
+import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -232,7 +235,7 @@ internal class PlaybackConnection(private val context: Context) {
             player.setMediaItems(items, index, C.TIME_UNSET)
         }
         if (shuffle != null && player.isCommandAvailable(Player.COMMAND_SET_SHUFFLE_MODE)) {
-            player.shuffleModeEnabled = shuffle
+            setShuffleMode(shuffle)
         }
         if (player.availableSessionCommands.contains(PlaybackService.SOURCE_COMMAND)) {
             player.sendCustomCommand(PlaybackService.SOURCE_COMMAND, Bundle().apply {
@@ -321,8 +324,48 @@ internal class PlaybackConnection(private val context: Context) {
 
     fun previous() = runCommand(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM) { seekToPreviousMediaItem() }
     fun next() = runCommand(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM) { seekToNextMediaItem() }
-    fun toggleShuffle() = runCommand(Player.COMMAND_SET_SHUFFLE_MODE) {
-        shuffleModeEnabled = !shuffleModeEnabled
+    fun toggleShuffle() {
+        val player = controller ?: return
+        if (player.isCommandAvailable(Player.COMMAND_SET_SHUFFLE_MODE)) setShuffleMode(!player.shuffleModeEnabled)
+    }
+
+    private fun setShuffleMode(enabled: Boolean) {
+        val player = controller ?: return
+        if (!player.availableSessionCommands.contains(PlaybackService.SHUFFLE_COMMAND)) return
+        player.sendCustomCommand(PlaybackService.SHUFFLE_COMMAND, Bundle().apply {
+            putBoolean(PlaybackService.SHUFFLE_ENABLED, enabled)
+        })
+    }
+
+    fun openEqualizer() {
+        val player = controller ?: return showEqualizerUnavailable()
+        if (!player.availableSessionCommands.contains(PlaybackService.EQUALIZER_COMMAND)) {
+            return showEqualizerUnavailable()
+        }
+        val result = player.sendCustomCommand(PlaybackService.EQUALIZER_COMMAND, Bundle.EMPTY)
+        result.addListener({
+            if (controller !== player) return@addListener
+            val sessionId = runCatching { result.get() }.getOrNull()
+                ?.takeIf { it.resultCode == SessionResult.RESULT_SUCCESS }
+                ?.extras?.getInt(PlaybackService.AUDIO_SESSION_ID, 0) ?: 0
+            if (sessionId <= 0) return@addListener showEqualizerUnavailable()
+            val intent = Intent(AudioEffect.ACTION_DISPLAY_AUDIO_EFFECT_CONTROL_PANEL).apply {
+                putExtra(AudioEffect.EXTRA_AUDIO_SESSION, sessionId)
+                putExtra(AudioEffect.EXTRA_PACKAGE_NAME, context.packageName)
+                putExtra(AudioEffect.EXTRA_CONTENT_TYPE, AudioEffect.CONTENT_TYPE_MUSIC)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (intent.resolveActivity(context.packageManager) == null) {
+                showEqualizerUnavailable()
+            } else {
+                runCatching { context.startActivity(intent) }
+                    .onFailure { showEqualizerUnavailable() }
+            }
+        }, ContextCompat.getMainExecutor(context))
+    }
+
+    private fun showEqualizerUnavailable() {
+        Toast.makeText(context, R.string.settings_equalizer_unavailable, Toast.LENGTH_SHORT).show()
     }
     fun cycleRepeat() = runCommand(Player.COMMAND_SET_REPEAT_MODE) {
         repeatMode = when (repeatMode) {

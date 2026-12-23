@@ -27,10 +27,13 @@ import android.view.inputmethod.EditorInfo
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.SeekBar
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.widget.SwitchCompat
+import androidx.core.graphics.ColorUtils
 import androidx.core.view.isVisible
 import androidx.core.widget.TextViewCompat
 import androidx.core.widget.doAfterTextChanged
@@ -41,6 +44,8 @@ import com.takto.app.R
 import com.takto.app.databinding.SearchInputBinding
 import com.takto.app.library.LocalMusicPreferences
 import com.takto.app.playback.PlaybackConnection
+import com.takto.app.playback.PlaybackPreferences
+import com.takto.app.playback.PlaybackPreferencesStore
 import com.takto.app.playback.PlaybackState
 import com.takto.app.ui.personalization.PreferredNameDialog
 import com.takto.app.ui.pillAnimationsEnabled
@@ -86,6 +91,12 @@ internal class SettingsPage(
         Option(Page.PLAYBACK, R.string.settings_session, R.id.settings_session_row),
         Option(Page.PLAYBACK, R.string.settings_shuffle, R.id.settings_shuffle_row),
         Option(Page.PLAYBACK, R.string.settings_repeat, R.id.settings_repeat_row),
+        Option(Page.PLAYBACK, R.string.settings_equalizer, R.id.settings_equalizer_row),
+        Option(Page.PLAYBACK, R.string.settings_skip_silence, R.id.settings_skip_silence_row),
+        Option(Page.PLAYBACK, R.string.settings_fade_duration, R.id.settings_fade_duration_row),
+        Option(Page.PLAYBACK, R.string.settings_shuffle_reset, R.id.settings_shuffle_reset_row),
+        Option(Page.PLAYBACK, R.string.settings_play_next_album, R.id.settings_play_next_album_row),
+        Option(Page.PLAYBACK, R.string.settings_fade_out_duration, R.id.settings_fade_out_duration_row),
         Option(Page.LOCAL, R.string.settings_refresh, R.id.settings_refresh_row),
         Option(Page.LOCAL, R.string.settings_music_access, R.id.settings_music_access_row),
         Option(Page.APPEARANCE, R.string.appearance_theme, R.id.appearance_theme_light),
@@ -101,6 +112,8 @@ internal class SettingsPage(
     )
     private val ivory = context.getColor(R.color.takto_portrait_primary)
     private val champagne = context.getColor(R.color.player_champagne)
+    private val secondary = context.getColor(R.color.takto_portrait_secondary)
+    private val playbackPreferences = PlaybackPreferencesStore(context)
     private var page = Page.entries.firstOrNull { it.name == saved?.getString("settings.page") }
     private var query = saved?.getString("settings.query").orEmpty()
     private var rootPosition = saved?.getInt("settings.rootPosition") ?: 0
@@ -198,6 +211,11 @@ internal class SettingsPage(
             widthForLayout = availableWidth
             // Build the responsive rows before their parent measures them.
             if (page == null && wasWide != useSettingsColumns) drawResults()
+            else if (page == Page.PLAYBACK && wasWide != useSettingsColumns) {
+                val position = scroll?.scrollY ?: 0
+                rebuild()
+                scrollTo(position)
+            }
             applyContentWidth()
         }
         val heading = header
@@ -493,6 +511,10 @@ internal class SettingsPage(
     }
 
     private fun fillSubpage(host: LinearLayout, selected: Page) {
+        if (selected == Page.PLAYBACK) {
+            playbackPage(host)
+            return
+        }
         if (selected == Page.CREDITS) {
             host.addView(creditsPage())
             return
@@ -524,16 +546,6 @@ internal class SettingsPage(
 
         host.addView(card().apply {
             when (selected) {
-                Page.LOCAL -> Unit
-                Page.PLAYBACK -> {
-                    append(note(R.string.settings_session, R.string.settings_session_summary).apply { id = R.id.settings_session_row })
-                    append(row(R.string.settings_shuffle, R.drawable.ic_player_shuffle,
-                        subtitle = R.string.settings_off, onSubtitle = { shuffleStatus = it },
-                        action = playback::toggleShuffle).apply { id = R.id.settings_shuffle_row })
-                    append(row(R.string.settings_repeat, R.drawable.ic_player_repeat,
-                        subtitle = R.string.settings_off, onSubtitle = { repeatStatus = it },
-                        action = playback::cycleRepeat).apply { id = R.id.settings_repeat_row })
-                }
                 Page.ABOUT -> {
                     append(note(R.string.settings_brand, R.string.settings_tagline))
                     append(label(0, 12f, champagne).apply {
@@ -546,7 +558,6 @@ internal class SettingsPage(
                     append(note(R.string.settings_guide_play))
                     append(note(R.string.settings_guide_search))
                 }
-                Page.PRIVACY, Page.TERMS -> Unit
                 Page.LICENSES -> {
                     append(note(R.string.settings_apache, R.string.settings_dependency_names))
                     append(label(0, 12f).apply {
@@ -555,10 +566,160 @@ internal class SettingsPage(
                         setPadding(dp(12), dp(12), dp(12), dp(12))
                     })
                 }
-                Page.APPEARANCE -> Unit
-                Page.CREDITS -> Unit
+                Page.LOCAL, Page.PLAYBACK, Page.APPEARANCE, Page.CREDITS, Page.PRIVACY, Page.TERMS -> Unit
             }
         })
+    }
+
+    private fun playbackPage(host: LinearLayout) {
+        val settings = playbackPreferences.load()
+        val audio = card().apply {
+            append(row(R.string.settings_equalizer, R.drawable.ic_player_sound,
+                action = playback::openEqualizer).apply { id = R.id.settings_equalizer_row })
+            append(playbackToggle(
+                R.string.settings_skip_silence, R.string.settings_skip_silence_summary,
+                R.drawable.ic_settings_music, settings.skipSilence, R.id.settings_skip_silence_row,
+            ) { enabled -> updatePlaybackPreferences { it.copy(skipSilence = enabled) } })
+            append(playbackSlider(
+                R.string.settings_fade_duration, R.drawable.ic_player_next,
+                settings.fadeDurationSeconds, 10, 1, R.id.settings_fade_duration_row,
+            ) { seconds -> updatePlaybackPreferences { it.copy(fadeDurationSeconds = seconds) } })
+        }
+        val behavior = card().apply {
+            append(note(R.string.settings_session, R.string.settings_session_summary)
+                .apply { id = R.id.settings_session_row })
+            append(row(R.string.settings_shuffle, R.drawable.ic_player_shuffle,
+                subtitle = R.string.settings_off, onSubtitle = { shuffleStatus = it },
+                action = playback::toggleShuffle).apply { id = R.id.settings_shuffle_row })
+            append(row(R.string.settings_repeat, R.drawable.ic_player_repeat,
+                subtitle = R.string.settings_off, onSubtitle = { repeatStatus = it },
+                action = playback::cycleRepeat).apply { id = R.id.settings_repeat_row })
+            append(playbackToggle(
+                R.string.settings_shuffle_reset, R.string.settings_shuffle_reset_summary,
+                R.drawable.ic_player_shuffle, settings.shuffleReset, R.id.settings_shuffle_reset_row,
+            ) { enabled -> updatePlaybackPreferences { it.copy(shuffleReset = enabled) } })
+            append(playbackToggle(
+                R.string.settings_play_next_album, R.string.settings_play_next_album_summary,
+                R.drawable.ic_player_cassette, settings.playNextAlbum, R.id.settings_play_next_album_row,
+            ) { enabled -> updatePlaybackPreferences { it.copy(playNextAlbum = enabled) } })
+        }
+        val sleep = card().apply {
+            append(playbackSlider(
+                R.string.settings_fade_out_duration, R.drawable.now_timer,
+                settings.sleepFadeOutSeconds, 30, 5, R.id.settings_fade_out_duration_row,
+            ) { seconds -> updatePlaybackPreferences { it.copy(sleepFadeOutSeconds = seconds) } })
+        }
+
+        if (useSettingsColumns) {
+            val columns = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+            val left = column()
+            val right = column()
+            addLocalSection(left, R.string.settings_playback_audio, audio)
+            addLocalSection(left, R.string.settings_playback_behavior, behavior)
+            addLocalSection(right, R.string.settings_sleep_timer, sleep)
+            columns.addView(left, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(6) })
+            columns.addView(right, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(6) })
+            host.addView(columns)
+        } else {
+            addLocalSection(host, R.string.settings_playback_audio, audio)
+            addLocalSection(host, R.string.settings_playback_behavior, behavior)
+            addLocalSection(host, R.string.settings_sleep_timer, sleep)
+        }
+    }
+
+    private fun updatePlaybackPreferences(update: (PlaybackPreferences) -> PlaybackPreferences) {
+        playbackPreferences.save(update(playbackPreferences.load()))
+    }
+
+    private fun playbackToggle(
+        title: Int,
+        summary: Int,
+        drawable: Int,
+        checked: Boolean,
+        id: Int,
+        onChange: (Boolean) -> Unit,
+    ) = LinearLayout(context).apply {
+        this.id = id
+        gravity = Gravity.CENTER_VERTICAL
+        minimumHeight = dp(64)
+        setPadding(dp(12), dp(7), dp(12), dp(7))
+        background = ripple()
+        isFocusable = true
+        isClickable = true
+        addView(icon(drawable), LinearLayout.LayoutParams(dp(28), dp(28)))
+        addView(column().apply {
+            addView(label(title, 13f))
+            addView(label(summary, 11f, secondary))
+        }, LinearLayout.LayoutParams(0, -2, 1f).apply {
+            marginStart = dp(12)
+            marginEnd = dp(8)
+        })
+        val toggle = SwitchCompat(context).apply {
+            isChecked = checked
+            thumbTintList = ColorStateList(
+                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                intArrayOf(champagne, secondary),
+            )
+            trackTintList = ColorStateList(
+                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                intArrayOf(ColorUtils.setAlphaComponent(champagne, 110),
+                    ColorUtils.setAlphaComponent(secondary, 90)),
+            )
+            setOnCheckedChangeListener { _, value -> onChange(value) }
+        }
+        addView(toggle)
+        setOnClickListener { toggle.isChecked = !toggle.isChecked }
+    }
+
+    private fun playbackSlider(
+        title: Int,
+        drawable: Int,
+        initialSeconds: Int,
+        maximumSeconds: Int,
+        stepSeconds: Int,
+        id: Int,
+        onChange: (Int) -> Unit,
+    ): View {
+        val value = label(12f, champagne)
+        fun render(seconds: Int) {
+            value.text = when (seconds) {
+                0 -> context.getString(R.string.settings_playback_off)
+                1 -> context.getString(R.string.settings_playback_second, seconds)
+                else -> context.getString(R.string.settings_playback_seconds, seconds)
+            }
+        }
+        render(initialSeconds)
+        val slider = SeekBar(context).apply {
+            max = maximumSeconds / stepSeconds
+            progress = initialSeconds / stepSeconds
+            progressTintList = ColorStateList.valueOf(champagne)
+            thumbTintList = ColorStateList.valueOf(champagne)
+            progressBackgroundTintList = ColorStateList.valueOf(context.getColor(R.color.player_graphite))
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
+                    if (!fromUser) return
+                    val seconds = progress * stepSeconds
+                    render(seconds)
+                    onChange(seconds)
+                }
+                override fun onStartTrackingTouch(bar: SeekBar) = Unit
+                override fun onStopTrackingTouch(bar: SeekBar) = Unit
+            })
+        }
+        return column().apply {
+            this.id = id
+            setPadding(dp(12), dp(8), dp(12), dp(6))
+            addView(LinearLayout(context).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                addView(icon(drawable), LinearLayout.LayoutParams(dp(28), dp(28)))
+                addView(label(title, 13f), LinearLayout.LayoutParams(0, -2, 1f).apply {
+                    marginStart = dp(12)
+                    marginEnd = dp(8)
+                })
+                addView(value)
+            })
+            addView(slider, LinearLayout.LayoutParams(-1, dp(40)).apply { topMargin = dp(2) })
+        }
     }
 
     private fun addLocalSection(host: LinearLayout, title: Int, content: View) {

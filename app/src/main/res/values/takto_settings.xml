@@ -54,6 +54,22 @@
     <string name="settings_off">Off</string>
     <string name="settings_repeat_one">Repeat one</string>
     <string name="settings_repeat_all">Repeat all</string>
+    <string name="settings_playback_audio">Audio</string>
+    <string name="settings_equalizer">Equalizer</string>
+    <string name="settings_skip_silence">Skip silence</string>
+    <string name="settings_skip_silence_summary">Skip silent sections during playback</string>
+    <string name="settings_fade_duration">Fade duration</string>
+    <string name="settings_playback_behavior">Playback Behavior</string>
+    <string name="settings_shuffle_reset">Shuffle reset</string>
+    <string name="settings_shuffle_reset_summary">Generate a fresh shuffle order when enabled</string>
+    <string name="settings_play_next_album">Play next album</string>
+    <string name="settings_play_next_album_summary">Continue to the next album after this one</string>
+    <string name="settings_sleep_timer">Sleep Timer</string>
+    <string name="settings_fade_out_duration">Fade-out duration</string>
+    <string name="settings_playback_off">Off</string>
+    <string name="settings_playback_seconds">%1$d seconds</string>
+    <string name="settings_playback_second">%1$d second</string>
+    <string name="settings_equalizer_unavailable">No compatible equalizer is available for playback on this device.</string>
     <string name="settings_refresh">Refresh library</string>
     <string name="settings_full_rescan">Full rescan</string>
     <string name="settings_rebuild_library">Rebuild library</string>
@@ -95,6 +111,12 @@
     <item name="settings_session_row" type="id" />
     <item name="settings_repeat_row" type="id" />
     <item name="settings_shuffle_row" type="id" />
+    <item name="settings_equalizer_row" type="id" />
+    <item name="settings_skip_silence_row" type="id" />
+    <item name="settings_fade_duration_row" type="id" />
+    <item name="settings_shuffle_reset_row" type="id" />
+    <item name="settings_play_next_album_row" type="id" />
+    <item name="settings_fade_out_duration_row" type="id" />
     <item name="settings_open_appearance" type="id" />
     <item name="background_carbon" type="id" />
     <item name="background_dominant" type="id" />

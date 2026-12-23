@@ -2,7 +2,9 @@ package com.takto.app.playback
 
 import android.app.PendingIntent
 import android.content.ContentResolver
+import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.os.Bundle
 import android.os.Process
 import android.os.Handler
@@ -13,6 +15,7 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaLibraryInfo
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
@@ -27,42 +30,207 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.takto.app.MainActivity
 import com.takto.app.TaktoApplication
+import com.takto.app.library.AlbumIndex
+import com.takto.app.library.LibrarySort
+import com.takto.app.library.Track
+import com.takto.app.library.orderCassettes
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
+@androidx.annotation.OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
     private lateinit var player: ExoPlayer
     private lateinit var session: MediaSession
     private lateinit var persistence: PlaybackSessionCoordinator
     private lateinit var listeningHistory: ListeningHistoryRecorder
+    private lateinit var playbackPreferencesStore: PlaybackPreferencesStore
+    private lateinit var volumeFade: PlaybackVolumeFade
+    private var playbackPreferences = PlaybackPreferences()
     private val listeningScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var queueVersion = 0L
     private val timerHandler = Handler(Looper.getMainLooper())
     private val expireTimer = Runnable { checkSleepTimer() }
+    private val sleepFadeStart = Runnable { startSleepFade() }
+    private val transitionFadeCheck = object : Runnable {
+        override fun run() {
+            checkTransitionFade()
+        }
+    }
     private val sleepTimer = SleepTimerDeadline(SystemClock::elapsedRealtime)
+    private var sleepFadeApplied = false
+    private var albumAdvanceJob: Job? = null
+    private val playbackPreferenceListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+        onPlaybackPreferencesChanged(playbackPreferencesStore.load())
+    }
 
     private fun checkSleepTimer() {
         if (sleepTimer.hasExpired()) {
-            setSleepTimer(0)
+            setSleepTimer(0, restoreVolume = false)
             player.pause()
         }
     }
 
-    private fun setSleepTimer(minutes: Int) {
+    private fun setSleepTimer(minutes: Int, restoreVolume: Boolean = true) {
         timerHandler.removeCallbacks(expireTimer)
+        clearSleepFade(restore = restoreVolume)
         sleepTimer.set(minutes)
-        if (minutes > 0) timerHandler.postDelayed(expireTimer, minutes * 60_000L)
+        if (minutes > 0) {
+            timerHandler.postDelayed(expireTimer, minutes * 60_000L)
+            scheduleSleepFade()
+        }
         session.broadcastCustomCommand(SLEEP_UPDATE, sleepResult())
     }
 
     private fun sleepResult() = Bundle().apply { putLong(SLEEP_DEADLINE, sleepTimer.deadline) }
 
+    private fun onPlaybackPreferencesChanged(next: PlaybackPreferences) {
+        val previous = playbackPreferences
+        if (previous == next) return
+        playbackPreferences = next
+        if (previous.skipSilence != next.skipSilence) player.skipSilenceEnabled = next.skipSilence
+        if (previous.fadeDurationSeconds != next.fadeDurationSeconds) {
+            if (next.fadeDurationSeconds == 0) {
+                timerHandler.removeCallbacks(transitionFadeCheck)
+                volumeFade.cancel(PlaybackVolumeFade.Kind.TRANSITION, restore = true)
+            } else {
+                scheduleTransitionFadeCheck()
+            }
+        }
+        if (previous.sleepFadeOutSeconds != next.sleepFadeOutSeconds) scheduleSleepFade()
+        if (!previous.playNextAlbum && next.playNextAlbum) maybeQueueNextAlbum()
+    }
+
+    private fun scheduleSleepFade() {
+        timerHandler.removeCallbacks(sleepFadeStart)
+        clearSleepFade(restore = true)
+        val deadline = sleepTimer.deadline
+        val duration = playbackPreferences.sleepFadeOutSeconds * 1000L
+        if (deadline == 0L || duration == 0L) return
+        timerHandler.postDelayed(sleepFadeStart, (deadline - SystemClock.elapsedRealtime() - duration).coerceAtLeast(0L))
+    }
+
+    private fun startSleepFade() {
+        val remaining = sleepTimer.deadline - SystemClock.elapsedRealtime()
+        if (remaining <= 0L) {
+            checkSleepTimer()
+            return
+        }
+        if (!player.isPlaying || playbackPreferences.sleepFadeOutSeconds == 0) return
+        sleepFadeApplied = true
+        volumeFade.fadeOut(remaining, PlaybackVolumeFade.Kind.SLEEP)
+    }
+
+    private fun clearSleepFade(restore: Boolean) {
+        timerHandler.removeCallbacks(sleepFadeStart)
+        if (sleepFadeApplied) {
+            if (restore) {
+                volumeFade.restore()
+                sleepFadeApplied = false
+            } else {
+                volumeFade.cancel(PlaybackVolumeFade.Kind.SLEEP, restore = false)
+            }
+        } else {
+            volumeFade.cancel(PlaybackVolumeFade.Kind.SLEEP, restore)
+        }
+    }
+
+    private fun scheduleTransitionFadeCheck() {
+        timerHandler.removeCallbacks(transitionFadeCheck)
+        if (player.isPlaying && playbackPreferences.fadeDurationSeconds > 0) {
+            timerHandler.post(transitionFadeCheck)
+        }
+    }
+
+    private fun checkTransitionFade() {
+        if (!player.isPlaying || playbackPreferences.fadeDurationSeconds == 0) {
+            volumeFade.cancel(PlaybackVolumeFade.Kind.TRANSITION, restore = true)
+            return
+        }
+        if (!sleepFadeApplied) {
+            val duration = player.duration
+            val remaining = duration - player.currentPosition
+            val fadeDuration = playbackPreferences.fadeDurationSeconds * 1000L
+            if (duration > 0L && remaining > 0L && remaining <= fadeDuration) {
+                if (!volumeFade.isFadingOut(PlaybackVolumeFade.Kind.TRANSITION)) {
+                    volumeFade.fadeOut(remaining, PlaybackVolumeFade.Kind.TRANSITION)
+                }
+            } else if (remaining > fadeDuration && volumeFade.isFadingOut(PlaybackVolumeFade.Kind.TRANSITION)) {
+                volumeFade.cancel(PlaybackVolumeFade.Kind.TRANSITION, restore = true)
+            }
+        }
+        timerHandler.postDelayed(transitionFadeCheck, 50L)
+    }
+
+    private fun maybeQueueNextAlbum() {
+        if (!playbackPreferences.playNextAlbum || player.repeatMode != Player.REPEAT_MODE_OFF ||
+            player.mediaItemCount == 0 || !player.isCommandAvailable(Player.COMMAND_CHANGE_MEDIA_ITEMS) ||
+            albumAdvanceJob?.isActive == true
+        ) return
+        val index = player.currentMediaItemIndex
+        if (index !in 0 until player.mediaItemCount) return
+        val next = player.currentTimeline.getNextWindowIndex(index, Player.REPEAT_MODE_OFF, player.shuffleModeEnabled)
+        if (next != C.INDEX_UNSET) return
+        val source = persistence.queueSource?.takeIf { it.startsWith("album:") } ?: return
+        val albumKey = source.removePrefix("album:")
+        val mediaId = player.currentMediaItem?.mediaId ?: return
+        albumAdvanceJob = serviceScope.launch {
+            val album = try {
+                withContext(Dispatchers.IO) {
+                    val tracks = (application as TaktoApplication).libraryRepository.tracks.first()
+                    val descending = getSharedPreferences("library_browse", Context.MODE_PRIVATE)
+                        .getBoolean("collectionDescending", false)
+                    val sort = if (descending) LibrarySort.TITLE_DESCENDING else LibrarySort.TITLE_ASCENDING
+                    val albums = orderCassettes(AlbumIndex(tracks).all, sort, stableKeys = true)
+                    val current = albums.indexOfFirst { it.key == albumKey }
+                    albums.getOrNull(current + 1)
+                }
+            } catch (exception: Exception) {
+                if (exception is CancellationException) throw exception
+                Log.w(TAG, "Could not resolve the next library album", exception)
+                return@launch
+            } ?: return@launch
+            withContext(Dispatchers.Main.immediate) {
+                if (!playbackPreferences.playNextAlbum || sleepTimer.hasExpired() ||
+                    player.repeatMode != Player.REPEAT_MODE_OFF ||
+                    player.currentMediaItem?.mediaId != mediaId ||
+                    player.currentTimeline.getNextWindowIndex(
+                        player.currentMediaItemIndex, Player.REPEAT_MODE_OFF, player.shuffleModeEnabled,
+                    ) != C.INDEX_UNSET || persistence.queueSource != source
+                ) return@withContext
+                val items = album.tracks.map(::mediaItem)
+                if (items.isEmpty()) return@withContext
+                player.addMediaItems(items)
+                persistence.setSource("album:${album.key}")
+                queueVersion++
+                publishQueueDetails()
+            }
+        }
+    }
+
+    private fun mediaItem(track: Track): MediaItem = MediaItem.Builder()
+        .setMediaId(track.uri.toString())
+        .setUri(track.uri)
+        .setRequestMetadata(MediaItem.RequestMetadata.Builder().setMediaUri(track.uri).build())
+        .setMediaMetadata(MediaMetadata.Builder()
+            .setTitle(track.metadata.title ?: getString(R.string.unknown_track))
+            .setArtist(track.metadata.artist ?: getString(R.string.unknown_artist))
+            .setAlbumTitle(track.metadata.album)
+            .setTrackNumber(track.metadata.trackNumber)
+            .build())
+        .build()
+
     override fun onCreate() {
         super.onCreate()
+        playbackPreferencesStore = PlaybackPreferencesStore(this)
+        playbackPreferences = playbackPreferencesStore.load()
         player = ExoPlayer.Builder(this).build().apply {
             setAudioAttributes(
                 AudioAttributes.Builder()
@@ -72,7 +240,10 @@ class PlaybackService : MediaSessionService() {
                 true,
             )
             setHandleAudioBecomingNoisy(true)
+            skipSilenceEnabled = playbackPreferences.skipSilence
         }
+        volumeFade = PlaybackVolumeFade(player, timerHandler)
+        playbackPreferencesStore.registerListener(playbackPreferenceListener)
         val openApp = PendingIntent.getActivity(
             this,
             0,
@@ -100,12 +271,44 @@ class PlaybackService : MediaSessionService() {
             .setCallback(LocalMediaCallback())
             .build()
         player.addListener(object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (isPlaying) {
+                    if (sleepFadeApplied) {
+                        clearSleepFade(restore = true)
+                    }
+                    scheduleSleepFade()
+                    if (playbackPreferences.fadeDurationSeconds > 0 &&
+                        !volumeFade.isFadingIn(PlaybackVolumeFade.Kind.TRANSITION)
+                    ) {
+                        volumeFade.fadeIn(playbackPreferences.fadeDurationSeconds * 1000L,
+                            PlaybackVolumeFade.Kind.TRANSITION)
+                    }
+                    scheduleTransitionFadeCheck()
+                } else {
+                    timerHandler.removeCallbacks(transitionFadeCheck)
+                    volumeFade.cancel(PlaybackVolumeFade.Kind.TRANSITION, restore = true)
+                }
+            }
+
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                if (mediaItem != null && player.isPlaying && playbackPreferences.fadeDurationSeconds > 0 &&
+                    !sleepFadeApplied
+                ) {
+                    volumeFade.fadeIn(playbackPreferences.fadeDurationSeconds * 1000L,
+                        PlaybackVolumeFade.Kind.TRANSITION)
+                }
+                maybeQueueNextAlbum()
+            }
+
             override fun onEvents(player: Player, events: Player.Events) {
                 checkSleepTimer()
                 if (events.containsAny(Player.EVENT_TIMELINE_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION,
                         Player.EVENT_REPEAT_MODE_CHANGED, Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED)) {
                     queueVersion++
                     publishQueueDetails()
+                }
+                if (events.containsAny(Player.EVENT_REPEAT_MODE_CHANGED, Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED)) {
+                    maybeQueueNextAlbum()
                 }
             }
         })
@@ -122,6 +325,11 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         timerHandler.removeCallbacks(expireTimer)
+        timerHandler.removeCallbacks(sleepFadeStart)
+        timerHandler.removeCallbacks(transitionFadeCheck)
+        playbackPreferencesStore.unregisterListener(playbackPreferenceListener)
+        volumeFade.restore()
+        serviceScope.cancel()
         listeningHistory.close()
         listeningScope.cancel()
         persistence.close()
@@ -140,7 +348,8 @@ class PlaybackService : MediaSessionService() {
             if (controller.uid == Process.myUid()) {
                 result.setAvailableSessionCommands(MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS
                     .buildUpon().add(QUEUE_COMMAND).add(SOURCE_COMMAND).add(RESTORE_COMMAND)
-                    .add(SLEEP_COMMAND).add(SLEEP_UPDATE).add(REMOVE_QUEUE_COMMAND).add(MOVE_QUEUE_COMMAND).build())
+                    .add(SLEEP_COMMAND).add(SLEEP_UPDATE).add(REMOVE_QUEUE_COMMAND).add(MOVE_QUEUE_COMMAND)
+                    .add(SHUFFLE_COMMAND).add(EQUALIZER_COMMAND).build())
             }
             return Futures.immediateFuture(result.build())
         }
@@ -161,6 +370,23 @@ class PlaybackService : MediaSessionService() {
             args: Bundle,
         ): ListenableFuture<SessionResult> {
             if (controller.uid == Process.myUid()) {
+                if (customCommand == SHUFFLE_COMMAND) {
+                    if (!player.isCommandAvailable(Player.COMMAND_SET_SHUFFLE_MODE)) {
+                        return Futures.immediateFuture(SessionResult(SessionError.ERROR_BAD_VALUE))
+                    }
+                    val enabled = args.getBoolean(SHUFFLE_ENABLED)
+                    if (enabled && !player.shuffleModeEnabled && playbackPreferences.shuffleReset &&
+                        player.mediaItemCount > 0
+                    ) {
+                        player.setShuffleOrder(ShuffleOrder.DefaultShuffleOrder(player.mediaItemCount, System.nanoTime()))
+                    }
+                    player.shuffleModeEnabled = enabled
+                    return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                }
+                if (customCommand == EQUALIZER_COMMAND) {
+                    val extras = Bundle().apply { putInt(AUDIO_SESSION_ID, player.audioSessionId) }
+                    return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS, extras))
+                }
                 if (customCommand == SLEEP_COMMAND) {
                     checkSleepTimer()
                     if (args.containsKey(SLEEP_MINUTES)) {
@@ -310,5 +536,10 @@ class PlaybackService : MediaSessionService() {
         internal val SLEEP_UPDATE = SessionCommand("com.takto.app.SLEEP_TIMER_UPDATED", Bundle.EMPTY)
         internal const val SLEEP_MINUTES = "minutes"
         internal const val SLEEP_DEADLINE = "deadline"
+        internal val SHUFFLE_COMMAND = SessionCommand("com.takto.app.SET_SHUFFLE", Bundle.EMPTY)
+        internal const val SHUFFLE_ENABLED = "enabled"
+        internal val EQUALIZER_COMMAND = SessionCommand("com.takto.app.OPEN_EQUALIZER", Bundle.EMPTY)
+        internal const val AUDIO_SESSION_ID = "audio_session_id"
+        private const val TAG = "PlaybackService"
     }
 }
