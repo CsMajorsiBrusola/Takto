@@ -1,5 +1,6 @@
 package com.takto.app
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.database.ContentObserver
@@ -12,6 +13,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.view.MotionEvent
 import android.widget.ImageButton
 import android.widget.SeekBar
 import android.widget.TextView
@@ -46,6 +48,7 @@ internal class NowPlayingAudio(
                 runCatching { context.startActivity(Intent(Settings.ACTION_SOUND_SETTINGS)) }
             }
         }
+        initTouchVolume()
         volume.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onStartTrackingTouch(bar: SeekBar) = Unit
             override fun onStopTrackingTouch(bar: SeekBar) = refresh()
@@ -55,6 +58,16 @@ internal class NowPlayingAudio(
                 }
             }
         })
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun initTouchVolume() {
+        volume.setOnTouchListener { view, event ->
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                view.parent?.requestDisallowInterceptTouchEvent(true)
+            }
+            false
+        }
     }
 
     fun setActive(value: Boolean) {

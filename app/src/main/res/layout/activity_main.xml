@@ -6,4 +6,10 @@
     <include
         android:id="@+id/library_screen"
         layout="@layout/screen_library" />
+
+    <com.takto.app.PlayerSheetLayout
+        android:id="@+id/player_sheet"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone" />
 </FrameLayout>

@@ -1,12 +1,15 @@
 package com.takto.app.library
 
 import android.animation.ValueAnimator
+import android.annotation.SuppressLint
 import android.util.Log
 import android.os.Bundle
 import android.graphics.drawable.ColorDrawable
 import android.text.format.DateUtils
 import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.animation.LinearInterpolator
 import android.widget.BaseAdapter
@@ -598,6 +601,7 @@ internal class CollectionPresenter(
                 syncBack()
             })
         ui.openPlayer.setOnClickListener { showPlayer() }
+        attachMiniSwipeUp()
         ui.miniCover.clipToOutline = true
         ui.toggle.setOnClickListener { playback.togglePlayback() }
         ui.miniNext.setOnClickListener { playback.next() }
@@ -650,6 +654,40 @@ internal class CollectionPresenter(
             model.playbackPalette.collect { palette ->
                 home.setAdaptiveCardPalette(palette, model.appearancePreferences.load())
             }
+        }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun attachMiniSwipeUp() {
+        val miniTouchSlop = ViewConfiguration.get(context).scaledTouchSlop
+        var miniDownX = 0f
+        var miniDownY = 0f
+        var miniSwipedUp = false
+        ui.openPlayer.setOnTouchListener { view, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    miniDownX = event.x
+                    miniDownY = event.y
+                    miniSwipedUp = false
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = event.x - miniDownX
+                    val dy = event.y - miniDownY
+                    if (!miniSwipedUp && dy < -miniTouchSlop && kotlin.math.abs(dy) > kotlin.math.abs(dx)) {
+                        miniSwipedUp = true
+                        view.parent?.requestDisallowInterceptTouchEvent(true)
+                        showPlayer()
+                        return@setOnTouchListener true
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (miniSwipedUp) {
+                        miniSwipedUp = false
+                        return@setOnTouchListener true
+                    }
+                }
+            }
+            false
         }
     }
 

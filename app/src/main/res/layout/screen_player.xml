@@ -13,12 +13,24 @@
         android:layout_height="wrap_content"
         android:layout_gravity="center_horizontal">
 
+        <View
+            android:id="@+id/player_drag_handle"
+            android:layout_width="36dp"
+            android:layout_height="4dp"
+            android:layout_marginTop="6dp"
+            android:alpha="0.45"
+            android:background="@drawable/takto_player_drag_handle"
+            android:importantForAccessibility="no"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toTopOf="parent" />
+
         <ImageButton
             android:id="@+id/close_player"
             style="@style/takto_portrait_icon"
             android:src="@drawable/ic_player_chevron"
             android:contentDescription="@string/open_library"
-            app:layout_constraintTop_toTopOf="parent"
+            app:layout_constraintTop_toTopOf="@id/takto_portrait_header"
             app:layout_constraintBottom_toBottomOf="@id/takto_portrait_header"
             app:layout_constraintStart_toStartOf="parent"
             android:layout_marginStart="3dp"
@@ -29,13 +41,14 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_marginStart="56dp"
+            android:layout_marginTop="2dp"
             android:layout_marginEnd="56dp"
             android:gravity="center"
             android:minHeight="48dp"
             android:orientation="vertical"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintTop_toTopOf="parent">
+            app:layout_constraintTop_toBottomOf="@id/player_drag_handle">
 
             <TextView
                 android:id="@+id/takto_portrait_heading"
@@ -73,7 +86,7 @@
             style="@style/takto_portrait_icon"
             android:src="@drawable/ic_player_more"
             android:contentDescription="@string/takto_portrait_options"
-            app:layout_constraintTop_toTopOf="parent"
+            app:layout_constraintTop_toTopOf="@id/takto_portrait_header"
             app:layout_constraintBottom_toBottomOf="@id/takto_portrait_header"
             app:layout_constraintEnd_toEndOf="parent"
             android:layout_marginEnd="3dp"

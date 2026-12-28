@@ -9,7 +9,10 @@ internal class TaktoPortraitSeekBar(context: Context, attrs: AttributeSet?) : Ap
     var onSeekTouchReset: (() -> Unit)? = null
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        if (event.actionMasked == MotionEvent.ACTION_DOWN || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            parent?.requestDisallowInterceptTouchEvent(true)
+            onSeekTouchReset?.invoke()
+        } else if (event.actionMasked == MotionEvent.ACTION_CANCEL) {
             // SeekBar may call onStopTrackingTouch while dispatching a cancellation.
             onSeekTouchReset?.invoke()
         }

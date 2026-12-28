@@ -135,7 +135,22 @@ class MainActivity : AppCompatActivity() {
             },
         ) { showPlayer(false) }
         val playerRoot = screen.root
-        binding.root.addView(playerRoot)
+        binding.playerSheet.addView(playerRoot)
+        binding.playerSheet.canDragDown = { screen.root.scrollY == 0 }
+        binding.playerSheet.onDragStarted = {
+            binding.libraryScreen.root.visibility = android.view.View.VISIBLE
+            collection.setActive(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+        }
+        binding.playerSheet.onStateChanged = { state ->
+            val expanded = state == PlayerSheetLayout.State.EXPANDED
+            applyPlayerVisibilityState(expanded)
+            if (expanded) {
+                binding.libraryScreen.root.visibility = android.view.View.INVISIBLE
+            } else {
+                binding.libraryScreen.root.visibility = android.view.View.VISIBLE
+                player.setVisible(false)
+            }
+        }
         collection = CollectionPresenter(
             binding.libraryScreen, library, playback, playerModel.artwork, lifecycleScope,
             WindowCompat.getInsetsController(window, binding.root),
@@ -171,7 +186,10 @@ class MainActivity : AppCompatActivity() {
             insets
         }
 
-        showPlayer(savedInstanceState?.getBoolean(STATE_SHOW_PLAYER) ?: intent.getBooleanExtra(EXTRA_SHOW_PLAYER, false))
+        showPlayer(
+            savedInstanceState?.getBoolean(STATE_SHOW_PLAYER) ?: intent.getBooleanExtra(EXTRA_SHOW_PLAYER, false),
+            animate = false,
+        )
 
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -323,17 +341,27 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun showPlayer(show: Boolean) {
+    private fun applyPlayerVisibilityState(show: Boolean) {
         volumeControlStream = if (show) android.media.AudioManager.STREAM_MUSIC
             else android.media.AudioManager.USE_DEFAULT_STREAM_TYPE
         configurePlayerBars()
         showingPlayer.value = show
         syncSearchKeyboardMode()
         closePlayerOnBack.isEnabled = show
-        binding.libraryScreen.root.isVisible = !show
         collection.setActive(!show && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
-        player.setVisible(show)
-        if (show) player.render(playback.state.value)
+    }
+
+    private fun showPlayer(show: Boolean, animate: Boolean = true) {
+        applyPlayerVisibilityState(show)
+        if (show) {
+            player.setVisible(true)
+            player.render(playback.state.value)
+            binding.playerSheet.expand(animate = animate)
+        } else {
+            binding.libraryScreen.root.visibility = android.view.View.VISIBLE
+            binding.playerSheet.collapse(animate = animate)
+            if (!animate) player.setVisible(false)
+        }
     }
 
     private fun syncSearchKeyboardMode() {

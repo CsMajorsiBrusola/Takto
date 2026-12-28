@@ -404,6 +404,7 @@ internal class PortraitPlayer(
             return@with
         }
         val availableWidth = (contentWidth - dp(48)).coerceAtLeast(1)
+        val maxSide = (availableWidth * 0.86f).roundToInt().coerceAtLeast(1)
         val statusHeight = if (playerStatus.isVisible) playerStatus.measuredHeight else 0
         val fixedHeight = taktoPortraitHeader.measuredHeight + taktoPortraitTrack.measuredHeight +
             statusHeight + maxOf(elapsedTime.measuredHeight, totalTime.measuredHeight) +
@@ -413,7 +414,7 @@ internal class PortraitPlayer(
         val budget = contentHeight - fixedHeight
         val minimumTransportSpace = dp(if (immersive) 16 else 32)
         val minimumGaps = dp(12) + dp(16) + dp(3) + dp(35) + minimumTransportSpace
-        val side = (budget - minimumGaps).coerceIn(minOf(dp(72), availableWidth), availableWidth)
+        val side = (budget - minimumGaps).coerceIn(minOf(dp(72), maxSide), maxSide)
         val surplus = (budget - side - minimumGaps).coerceAtLeast(0)
         val remaining = surplus - minOf(dp(6), surplus / 6)
         val headerExtra = remaining / 6
@@ -525,6 +526,7 @@ internal class PortraitPlayer(
             previousTrack, nextTrack).forEach { button ->
             button.imageTintList = ColorStateList.valueOf(textPrimary)
         }
+        playerDragHandle.backgroundTintList = ColorStateList.valueOf(if (immersive) textPrimary else secondary)
         if (immersive) {
             for (button in listOf(previousTrack, playPause, nextTrack)) {
                 button.layoutParams = LinearLayout.LayoutParams(0, dp(64), 1f)
