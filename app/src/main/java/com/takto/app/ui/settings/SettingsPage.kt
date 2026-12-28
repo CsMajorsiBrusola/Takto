@@ -32,7 +32,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AlertDialog
-import androidx.appcompat.widget.SwitchCompat
+import com.takto.app.ui.TaktoSwitch
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.isVisible
 import androidx.core.widget.TextViewCompat
@@ -774,17 +774,8 @@ internal class SettingsPage(
             marginStart = dp(12)
             marginEnd = dp(8)
         })
-        val toggle = SwitchCompat(context).apply {
+        val toggle = TaktoSwitch(context).apply {
             isChecked = checked
-            thumbTintList = ColorStateList(
-                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                intArrayOf(champagne, secondary),
-            )
-            trackTintList = ColorStateList(
-                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                intArrayOf(ColorUtils.setAlphaComponent(champagne, 110),
-                    ColorUtils.setAlphaComponent(secondary, 90)),
-            )
             setOnCheckedChangeListener { _, value -> onChange(value) }
         }
         addView(toggle)

@@ -12,7 +12,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
-import androidx.appcompat.widget.SwitchCompat
+import com.takto.app.ui.TaktoSwitch
 import com.takto.app.AppearanceSettingsPreferences
 import com.takto.app.AppTheme
 import com.takto.app.PlayerStyle
@@ -249,16 +249,8 @@ internal class LibraryAppearancePanel(
         background = ripple()
         isFocusable = true
         isClickable = true
-        val toggle = SwitchCompat(context).apply {
+        val toggle = TaktoSwitch(context).apply {
             isChecked = checked
-            thumbTintList = ColorStateList(
-                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                intArrayOf(champagne, secondary),
-            )
-            trackTintList = ColorStateList(
-                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                intArrayOf(withAlpha(champagne, 110), withAlpha(secondary, 90)),
-            )
             setOnCheckedChangeListener { _, value -> onChange(value) }
         }
         addView(iconView(icon), LinearLayout.LayoutParams(dp(28), dp(28)))
