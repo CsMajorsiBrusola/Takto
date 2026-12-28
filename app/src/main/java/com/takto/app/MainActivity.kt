@@ -139,7 +139,6 @@ class MainActivity : AppCompatActivity() {
         binding.playerSheet.canDragDown = { screen.root.scrollY == 0 }
         binding.playerSheet.onDragStarted = {
             binding.libraryScreen.root.visibility = android.view.View.VISIBLE
-            collection.setActive(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
         }
         binding.playerSheet.onStateChanged = { state ->
             val expanded = state == PlayerSheetLayout.State.EXPANDED

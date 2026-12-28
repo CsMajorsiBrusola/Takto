@@ -9,9 +9,10 @@ import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.ViewConfiguration
+import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import androidx.core.view.isVisible
-import androidx.interpolator.view.animation.FastOutSlowInInterpolator
+import com.takto.app.ui.pillAnimationsEnabled
 import kotlin.math.abs
 import kotlin.math.roundToLong
 
@@ -25,20 +26,23 @@ internal class PlayerSheetLayout @JvmOverloads constructor(
 
     enum class State { COLLAPSED, EXPANDED }
 
-    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
-    private val minFlingVelocity = ViewConfiguration.get(context).scaledMinimumFlingVelocity * 3f
-    private val maxFlingVelocity = ViewConfiguration.get(context).scaledMaximumFlingVelocity.toFloat()
-    private val interpolator = FastOutSlowInInterpolator()
+    private val configuration = ViewConfiguration.get(context)
+    private val touchSlop = configuration.scaledTouchSlop
+    private val minFlingVelocity = configuration.scaledMinimumFlingVelocity * 5f
+    private val maxFlingVelocity = configuration.scaledMaximumFlingVelocity.toFloat()
+    private val interpolator = DecelerateInterpolator()
 
     private var state = State.COLLAPSED
     private var animator: ValueAnimator? = null
     private var velocityTracker: VelocityTracker? = null
     private var activePointerId = MotionEvent.INVALID_POINTER_ID
-    private var downX = 0f
-    private var downY = 0f
-    private var lastY = 0f
+    private var downRawX = 0f
+    private var downRawY = 0f
+    private var dragOriginRawY = 0f
+    private var dragStartTranslationY = 0f
     private var dragging = false
     private var settled = true
+    private var hardwareLayerActive = false
 
     var onStateChanged: ((State) -> Unit)? = null
     var onDragStarted: (() -> Unit)? = null
@@ -46,9 +50,6 @@ internal class PlayerSheetLayout @JvmOverloads constructor(
 
     val currentState: State
         get() = state
-
-    val isExpandedOrDragging: Boolean
-        get() = state == State.EXPANDED || dragging || animator?.isRunning == true
 
     init {
         isVisible = false
@@ -67,8 +68,9 @@ internal class PlayerSheetLayout @JvmOverloads constructor(
         state = State.EXPANDED
         settled = false
         isVisible = true
-        if (!animate || height <= 0) {
+        if (!animate || height <= 0 || !pillAnimationsEnabled()) {
             animator?.cancel()
+            setHardwareLayer(false)
             translationY = 0f
             settled = true
             onStateChanged?.invoke(State.EXPANDED)
@@ -84,8 +86,9 @@ internal class PlayerSheetLayout @JvmOverloads constructor(
         if (state == State.COLLAPSED && settled && !isVisible) return
         state = State.COLLAPSED
         settled = false
-        if (!animate || height <= 0) {
+        if (!animate || height <= 0 || !pillAnimationsEnabled()) {
             animator?.cancel()
+            setHardwareLayer(false)
             translationY = height.toFloat()
             isVisible = false
             settled = true
@@ -100,16 +103,14 @@ internal class PlayerSheetLayout @JvmOverloads constructor(
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 activePointerId = ev.getPointerId(0)
-                downX = ev.x
-                downY = ev.y
-                lastY = ev.y
+                downRawX = ev.rawX
+                downRawY = ev.rawY
                 dragging = false
                 if (animator?.isRunning == true) {
                     animator?.cancel()
                     settled = false
-                    dragging = true
+                    beginDrag(downRawY)
                     initVelocityTracker(ev)
-                    onDragStarted?.invoke()
                     return true
                 }
                 initVelocityTracker(ev)
@@ -117,19 +118,17 @@ internal class PlayerSheetLayout @JvmOverloads constructor(
             MotionEvent.ACTION_MOVE -> {
                 val index = ev.findPointerIndex(activePointerId)
                 if (index < 0) return false
-                val x = ev.getX(index)
-                val y = ev.getY(index)
-                val dx = x - downX
-                val dy = y - downY
+                addVelocityMovement(ev)
+                val rawX = rawXForIndex(ev, index)
+                val rawY = rawYForIndex(ev, index)
+                val dx = rawX - downRawX
+                val dy = rawY - downRawY
                 if (abs(dy) > touchSlop && abs(dy) > abs(dx)) {
                     val pullingDown = dy > 0f && (canDragDown?.invoke() != false)
                     val pullingUpWhenPartiallyOpen = dy < 0f && translationY > 0f
                     if (pullingDown || pullingUpWhenPartiallyOpen) {
-                        dragging = true
-                        settled = false
-                        lastY = y
+                        beginDrag(rawY)
                         parent?.requestDisallowInterceptTouchEvent(true)
-                        onDragStarted?.invoke()
                         return true
                     }
                 }
@@ -149,30 +148,29 @@ internal class PlayerSheetLayout @JvmOverloads constructor(
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 activePointerId = ev.getPointerId(0)
-                downX = ev.x
-                downY = ev.y
-                lastY = ev.y
+                downRawX = ev.rawX
+                downRawY = ev.rawY
                 initVelocityTracker(ev)
                 return true
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
                 val actionIndex = ev.actionIndex
                 activePointerId = ev.getPointerId(actionIndex)
-                lastY = ev.getY(actionIndex)
+                if (dragging) {
+                    dragStartTranslationY = translationY
+                    dragOriginRawY = rawYForIndex(ev, actionIndex)
+                }
             }
             MotionEvent.ACTION_MOVE -> {
                 val index = ev.findPointerIndex(activePointerId)
                 if (index < 0) return true
-                val y = ev.getY(index)
-                val dy = y - lastY
-                lastY = y
-                if (!dragging && abs(y - downY) > touchSlop) {
-                    dragging = true
-                    settled = false
-                    onDragStarted?.invoke()
+                val rawY = rawYForIndex(ev, index)
+                if (!dragging && abs(rawY - downRawY) > touchSlop) {
+                    beginDrag(rawY)
                 }
                 if (dragging) {
-                    translationY = (translationY + dy).coerceIn(0f, height.toFloat())
+                    translationY = (dragStartTranslationY + (rawY - dragOriginRawY))
+                        .coerceIn(0f, height.toFloat())
                 }
             }
             MotionEvent.ACTION_POINTER_UP -> {
@@ -180,7 +178,10 @@ internal class PlayerSheetLayout @JvmOverloads constructor(
                 if (ev.getPointerId(pointerIndex) == activePointerId) {
                     val newIndex = if (pointerIndex == 0) 1 else 0
                     activePointerId = ev.getPointerId(newIndex)
-                    lastY = ev.getY(newIndex)
+                    if (dragging) {
+                        dragStartTranslationY = translationY
+                        dragOriginRawY = rawYForIndex(ev, newIndex)
+                    }
                 }
             }
             MotionEvent.ACTION_UP -> {
@@ -203,6 +204,15 @@ internal class PlayerSheetLayout @JvmOverloads constructor(
         return true
     }
 
+    private fun beginDrag(originRawY: Float) {
+        dragging = true
+        settled = false
+        dragStartTranslationY = translationY
+        dragOriginRawY = originRawY
+        setHardwareLayer(true)
+        onDragStarted?.invoke()
+    }
+
     private fun finishDrag(cancelled: Boolean) {
         val targetState = if (cancelled) {
             state
@@ -210,9 +220,10 @@ internal class PlayerSheetLayout @JvmOverloads constructor(
             val tracker = velocityTracker
             tracker?.computeCurrentVelocity(1000, maxFlingVelocity)
             val yVelocity = tracker?.getYVelocity(activePointerId) ?: 0f
+            val projectedY = translationY + yVelocity * 0.16f
             when {
                 abs(yVelocity) >= minFlingVelocity -> if (yVelocity > 0f) State.COLLAPSED else State.EXPANDED
-                translationY > height * 0.35f -> State.COLLAPSED
+                projectedY > height * 0.4f -> State.COLLAPSED
                 else -> State.EXPANDED
             }
         }
@@ -224,15 +235,17 @@ internal class PlayerSheetLayout @JvmOverloads constructor(
     private fun animateTo(targetY: Float, targetState: State) {
         animator?.cancel()
         val startY = translationY
-        if (abs(startY - targetY) < 0.5f) {
+        if (abs(startY - targetY) < 0.5f || !pillAnimationsEnabled()) {
+            setHardwareLayer(false)
             translationY = targetY
             isVisible = targetState == State.EXPANDED
             settled = true
             onStateChanged?.invoke(targetState)
             return
         }
-        val fraction = (abs(targetY - startY) / height.coerceAtLeast(1)).coerceIn(0.2f, 1f)
-        val duration = (260f * fraction).roundToLong().coerceIn(140L, 260L)
+        setHardwareLayer(true)
+        val fraction = (abs(targetY - startY) / height.coerceAtLeast(1)).coerceIn(0.25f, 1f)
+        val duration = (240f * fraction).roundToLong().coerceIn(140L, 240L)
         animator = ValueAnimator.ofFloat(startY, targetY).apply {
             this.duration = duration
             this.interpolator = this@PlayerSheetLayout.interpolator
@@ -246,6 +259,7 @@ internal class PlayerSheetLayout @JvmOverloads constructor(
                 override fun onAnimationEnd(animation: Animator) {
                     if (wasCancelled) return
                     animator = null
+                    setHardwareLayer(false)
                     translationY = targetY
                     isVisible = targetState == State.EXPANDED
                     settled = true
@@ -256,6 +270,18 @@ internal class PlayerSheetLayout @JvmOverloads constructor(
         }
     }
 
+    private fun setHardwareLayer(enabled: Boolean) {
+        if (hardwareLayerActive == enabled) return
+        hardwareLayerActive = enabled
+        setLayerType(if (enabled) LAYER_TYPE_HARDWARE else LAYER_TYPE_NONE, null)
+    }
+
+    private fun rawXForIndex(ev: MotionEvent, index: Int): Float =
+        ev.getX(index) + (ev.rawX - ev.x)
+
+    private fun rawYForIndex(ev: MotionEvent, index: Int): Float =
+        ev.getY(index) + (ev.rawY - ev.y)
+
     private fun initVelocityTracker(ev: MotionEvent) {
         velocityTracker?.clear() ?: run { velocityTracker = VelocityTracker.obtain() }
         addVelocityMovement(ev)
@@ -264,7 +290,7 @@ internal class PlayerSheetLayout @JvmOverloads constructor(
     private fun addVelocityMovement(ev: MotionEvent) {
         val tracker = velocityTracker ?: return
         val copy = MotionEvent.obtain(ev)
-        copy.offsetLocation(0f, translationY)
+        copy.offsetLocation(ev.rawX - ev.x, ev.rawY - ev.y)
         tracker.addMovement(copy)
         copy.recycle()
     }
