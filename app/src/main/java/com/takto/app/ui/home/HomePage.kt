@@ -138,10 +138,26 @@ internal class HomePage(
     }
     private val artist = label(12f)
     private val quality = label(10f, gold)
-    private val play = ImageButton(context).apply {
-        background = AppCompatResources.getDrawable(context, R.drawable.bg_player_play)
-        imageTintList = ColorStateList.valueOf(carbon)
-        scaleType = ImageView.ScaleType.CENTER
+    private val play = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        isClickable = true
+        isFocusable = true
+        setPadding(dp(6), dp(8), dp(2), dp(8))
+        contentDescription = context.getString(R.string.home_resume)
+        addView(ImageView(context).apply {
+            setImageResource(R.drawable.ic_player_play)
+            imageTintList = ColorStateList.valueOf(gold)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }, LinearLayout.LayoutParams(dp(14), dp(14)))
+        addView(TextView(context).apply {
+            setText(R.string.home_resume)
+            textSize = 13f
+            setTextColor(gold)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            includeFontPadding = false
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(5) })
         setOnClickListener {
             playback.togglePlayback()
         }
@@ -303,7 +319,7 @@ internal class HomePage(
         controls.addView(LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
             addView(info, LinearLayout.LayoutParams(0, -2, 1f))
-            addView(play, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginStart = dp(6) })
+            addView(play, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(10) })
         })
         seekTray.addView(column().apply {
             addView(seek, LinearLayout.LayoutParams(-1, dp(if (compact) 32 else 40)))
@@ -590,12 +606,9 @@ internal class HomePage(
         updateText(title, update.title ?: context.getString(R.string.unknown_track))
         updateText(artist, update.artist ?: context.getString(R.string.unknown_artist))
         updateText(quality, audioQuality())
-        val playIcon = if (update.willPlay) R.drawable.ic_player_pause else R.drawable.ic_player_play
-        if (play.tag != playIcon) {
-            play.setImageResource(playIcon)
-            play.tag = playIcon
-            play.contentDescription = context.getString(if (update.willPlay) R.string.home_pause else R.string.home_play)
-        }
+        play.isVisible = !update.willPlay
+        play.isEnabled = update.isConnected
+        play.alpha = if (update.isConnected) 1f else 0.45f
         seek.isEnabled = seekShown && update.canSeek && duration() != null
         updateText(total, duration()?.let(::time) ?: context.getString(R.string.unknown_duration))
         if (!update.isPlaying) {

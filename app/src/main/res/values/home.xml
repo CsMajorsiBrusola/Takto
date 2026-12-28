@@ -20,6 +20,7 @@
     <string name="home_from_collection">FROM YOUR COLLECTION</string>
     <string name="home_seek">Playback position</string>
     <string name="home_play">Play</string>
+    <string name="home_resume">Resume</string>
     <string name="home_pause">Pause</string>
     <string name="home_sample_rate">%1$s kHz</string>
     <string name="home_bit_depth">%1$d-bit</string>
