@@ -391,7 +391,7 @@ internal class CollectionPresenter(
     private fun syncHome() {
         val visible = destination == Destination.HOME && detailKey == null
         homeSlot.isVisible = visible
-        home.show(visible && active)
+        home.show(visible, active)
         home.setAdaptiveCardPalette(model.playbackPalette.value, model.appearancePreferences.load())
         if (!visible || !active) {
             homeJob?.cancel()

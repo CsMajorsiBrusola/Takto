@@ -87,6 +87,7 @@ internal class HomePage(
     private val topScrim = TopScrollScrim(context)
     private var topInset = 0
     private var footerClearance = 0
+    private var pageActive = true
     private val addedRowBounds = Rect()
     private val addedArtworkPrefetch = dp(58)
     private val scroll = object : ScrollView(context) {
@@ -347,10 +348,11 @@ internal class HomePage(
 
     private fun duration() = state.durationMs?.takeIf { it > 0 } ?: track?.durationMs?.takeIf { it > 0 }
 
-    fun show(visible: Boolean) {
-        if (isVisible == visible) return
+    fun show(visible: Boolean, active: Boolean = visible) {
+        if (isVisible == visible && pageActive == active) return
         isVisible = visible
-        if (!visible) resetSeek()
+        pageActive = active
+        if (!visible || !active) resetSeek()
         syncSkeletonPulse()
     }
 
@@ -440,7 +442,7 @@ internal class HomePage(
     }
 
     private fun syncSeekWindow(animate: Boolean = true) {
-        if (!isVisible) return
+        if (!isVisible || !pageActive) return
         val remaining = seekDeadline - SystemClock.elapsedRealtime()
         val shouldShow = state.isPlaying && artId != null && (dragging || remaining > 0L)
         setSeekShown(shouldShow, animate)
@@ -860,7 +862,7 @@ internal class HomePage(
     }
 
     private fun syncSkeletonPulse() {
-        if (!isVisible || !isAttachedToWindow || !pillAnimationsEnabled() ||
+        if (!isVisible || !pageActive || !isAttachedToWindow || !pillAnimationsEnabled() ||
             (!pendingHero.isVisible && pendingRecent == null && pendingRediscover == null && pendingAdded == null)
         ) {
             stopSkeletonPulse()
