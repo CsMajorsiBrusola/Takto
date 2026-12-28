@@ -299,7 +299,7 @@ internal class SettingsPage(
         val titleResource = licenseDocument?.title ?: selected?.title ?: R.string.nav_settings
         title.addView(label(titleResource, if (legalPage) 20f else 28f).apply {
             typeface = if (legalPage) android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
-                else android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
+            else android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
             if (android.os.Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
         }, LinearLayout.LayoutParams(0, -2, 1f))
         heading.addView(title)
@@ -360,7 +360,7 @@ internal class SettingsPage(
         input.query.apply {
             setHint(R.string.settings_search_hint)
             imeOptions = EditorInfo.IME_ACTION_SEARCH or EditorInfo.IME_FLAG_NO_EXTRACT_UI or
-                EditorInfo.IME_FLAG_NO_FULLSCREEN
+                    EditorInfo.IME_FLAG_NO_FULLSCREEN
             setText(query)
             setSelection(length())
             doAfterTextChanged {
@@ -384,10 +384,10 @@ internal class SettingsPage(
             val pages = Page.entries.filter { matches(context.getString(it.title)) }
             val matching = options.filter {
                 matches(context.getString(it.title)) ||
-                    (it.page !in pages && matches("${context.getString(it.page.title)} ${context.getString(it.title)}"))
+                        (it.page !in pages && matches("${context.getString(it.page.title)} ${context.getString(it.title)}"))
             }
             val matchesPreferredName = matches(context.getString(R.string.personalization_name)) ||
-                matches(context.getString(R.string.settings_personalization))
+                    matches(context.getString(R.string.settings_personalization))
             if (pages.isEmpty() && matching.isEmpty() && !matchesPreferredName) {
                 content.addView(label(R.string.settings_no_results, 14f))
                 return
@@ -448,22 +448,28 @@ internal class SettingsPage(
     }
 
     private fun localMusicPreferencesCard(): View {
-        val preferences = loadLocalPreferences()
+        var preferences = loadLocalPreferences()
         val host = card()
-        host.append(row(R.string.settings_fast_scroll, R.drawable.ic_library_mode_list,
-            subtitle = if (preferences.fastScroll) R.string.settings_on else R.string.settings_off) {
-            saveLocalPreference(preferences.copy(fastScroll = !preferences.fastScroll))
-            rebuild()
+        host.append(playbackToggle(
+            R.string.settings_fast_scroll, 0, R.drawable.ic_library_mode_list,
+            preferences.fastScroll, View.NO_ID,
+        ) { enabled ->
+            preferences = loadLocalPreferences().copy(fastScroll = enabled)
+            saveLocalPreference(preferences)
         })
-        host.append(row(R.string.settings_ignore_articles, R.drawable.ic_player_cassette,
-            subtitle = if (preferences.ignoreLeadingArticles) R.string.settings_on else R.string.settings_off) {
-            saveLocalPreference(preferences.copy(ignoreLeadingArticles = !preferences.ignoreLeadingArticles))
-            rebuild()
+        host.append(playbackToggle(
+            R.string.settings_ignore_articles, 0, R.drawable.ic_player_cassette,
+            preferences.ignoreLeadingArticles, View.NO_ID,
+        ) { enabled ->
+            preferences = loadLocalPreferences().copy(ignoreLeadingArticles = enabled)
+            saveLocalPreference(preferences)
         })
-        host.append(row(R.string.settings_filter_non_music, R.drawable.ic_settings_music,
-            subtitle = if (preferences.filterNonMusic) R.string.settings_on else R.string.settings_off) {
-            saveLocalPreference(preferences.copy(filterNonMusic = !preferences.filterNonMusic))
-            rebuild()
+        host.append(playbackToggle(
+            R.string.settings_filter_non_music, 0, R.drawable.ic_settings_music,
+            preferences.filterNonMusic, View.NO_ID,
+        ) { enabled ->
+            preferences = loadLocalPreferences().copy(filterNonMusic = enabled)
+            saveLocalPreference(preferences)
         })
         val durationLabels = mapOf(0 to R.string.settings_off, 15 to R.string.library_minimum_15,
             30 to R.string.library_minimum_30, 45 to R.string.library_minimum_45,
@@ -627,7 +633,7 @@ internal class SettingsPage(
             val text = paragraph.joinToString(" ") { it.first }
             val isNumberedHeading = text.matches(Regex("""\d+\.\s+[A-Z].*"""))
             val isUppercaseHeading = text.length < 120 && text.any { it.isLetter() } &&
-                text == text.uppercase(java.util.Locale.ROOT)
+                    text == text.uppercase(java.util.Locale.ROOT)
             val isAppendixHeading = text.startsWith("APPENDIX:")
             val isHeading = isNumberedHeading || isUppercaseHeading || isAppendixHeading
             val clause = Regex("""^(?:\([a-z]\)|\([ivx]+\)|\d+\))""", RegexOption.IGNORE_CASE)
@@ -753,9 +759,9 @@ internal class SettingsPage(
         id: Int,
         onChange: (Boolean) -> Unit,
     ) = LinearLayout(context).apply {
-        this.id = id
+        if (id != View.NO_ID) this.id = id
         gravity = Gravity.CENTER_VERTICAL
-        minimumHeight = dp(64)
+        minimumHeight = dp(if (summary != 0) 64 else 56)
         setPadding(dp(12), dp(7), dp(12), dp(7))
         background = ripple()
         isFocusable = true
@@ -763,7 +769,7 @@ internal class SettingsPage(
         addView(icon(drawable), LinearLayout.LayoutParams(dp(28), dp(28)))
         addView(column().apply {
             addView(label(title, 13f))
-            addView(label(summary, 11f, secondary))
+            if (summary != 0) addView(label(summary, 11f, secondary))
         }, LinearLayout.LayoutParams(0, -2, 1f).apply {
             marginStart = dp(12)
             marginEnd = dp(8)
