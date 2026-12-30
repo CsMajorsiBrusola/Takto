@@ -42,6 +42,7 @@ import androidx.media3.common.Player
 import com.takto.app.BuildConfig
 import com.takto.app.R
 import com.takto.app.databinding.SearchInputBinding
+import com.takto.app.library.CollapsibleHeader
 import com.takto.app.library.LocalMusicPreferences
 import com.takto.app.playback.PlaybackConnection
 import com.takto.app.playback.PlaybackPreferences
@@ -128,6 +129,7 @@ internal class SettingsPage(
     private var keyboardOverlap = 0
     private var topInset = 0
     private var header: LinearLayout? = null
+    private var headerCollapse: CollapsibleHeader? = null
     private var scroll: ScrollView? = null
     private val appearanceContentBottomPadding = (appearance as ScrollView).getChildAt(0)?.paddingBottom ?: 0
     private var permissionStatus: TextView? = null
@@ -216,6 +218,9 @@ internal class SettingsPage(
         if (topInset == inset) return
         topInset = inset
         header?.setPadding(0, inset, 0, 0)
+        header?.let { heading ->
+            headerCollapse?.setHeight((heading.measuredHeight - inset).coerceAtLeast(0), inset)
+        }
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -243,6 +248,7 @@ internal class SettingsPage(
                     it.setPadding(0, heading.measuredHeight, 0, it.paddingBottom)
                 }
             }
+            headerCollapse?.setHeight((heading.measuredHeight - topInset).coerceAtLeast(0), topInset)
         }
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
@@ -265,6 +271,8 @@ internal class SettingsPage(
     }
 
     private fun rebuild(animate: Boolean = false) {
+        scroll?.setOnScrollChangeListener(null as View.OnScrollChangeListener?)
+        headerCollapse?.reset()
         (appearance.parent as? ViewGroup)?.removeView(appearance)
         removeAllViews()
         permissionStatus = null
@@ -278,6 +286,7 @@ internal class SettingsPage(
             setPadding(0, topInset, 0, 0)
         }
         header = heading
+        headerCollapse = CollapsibleHeader(heading)
         val selected = page
         val title = LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
@@ -315,6 +324,14 @@ internal class SettingsPage(
         scroller.isSmoothScrollingEnabled = true
         scroller.isVerticalScrollBarEnabled = false
         scroller.clipToPadding = false
+        scroller.setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
+            val collapse = headerCollapse ?: return@setOnScrollChangeListener
+            if (scrollY <= 0) {
+                collapse.onScroll(0, true)
+            } else {
+                collapse.onScroll(scrollY - oldScrollY, false)
+            }
+        }
         frame.addView(scroller, LayoutParams(-1, -1))
         if (selected != Page.APPEARANCE) {
             frame.addView(appearance, LayoutParams(0, 0))

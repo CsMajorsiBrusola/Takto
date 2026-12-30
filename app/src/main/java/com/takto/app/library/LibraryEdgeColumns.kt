@@ -73,6 +73,56 @@ internal abstract class EdgeColumn(context: Context, attrs: AttributeSet) : Line
     private fun exact(value: Int) = MeasureSpec.makeMeasureSpec(value, MeasureSpec.EXACTLY)
 }
 
+internal class CollapsibleHeader(
+    private val header: View,
+    private val onOffsetChanged: ((Int) -> Unit)? = null,
+) {
+    private val headerClip = Rect()
+    private var height = 0
+    private var clipTopBase = 0
+    private var collapseOffset = 0
+
+    fun setHeight(value: Int, clipTop: Int = 0) {
+        height = value.coerceAtLeast(0)
+        clipTopBase = clipTop.coerceAtLeast(0)
+        collapseOffset = collapseOffset.coerceIn(0, height)
+        applyPosition()
+    }
+
+    fun onScroll(delta: Int, atTop: Boolean) {
+        if (atTop) {
+            setCollapseOffset(0)
+            return
+        }
+        if (delta != 0) setCollapseOffset(collapseOffset + delta)
+    }
+
+    fun reset() {
+        collapseOffset = 0
+        header.translationY = 0f
+        header.clipBounds = null
+        onOffsetChanged?.invoke(0)
+    }
+
+    private fun setCollapseOffset(value: Int) {
+        val offset = value.coerceIn(0, height)
+        if (collapseOffset == offset) return
+        collapseOffset = offset
+        applyPosition()
+    }
+
+    private fun applyPosition() {
+        header.translationY = -collapseOffset.toFloat()
+        if (collapseOffset == 0) {
+            header.clipBounds = null
+        } else {
+            headerClip.set(0, clipTopBase + collapseOffset, header.measuredWidth, clipTopBase + height)
+            header.clipBounds = headerClip
+        }
+        onOffsetChanged?.invoke(collapseOffset)
+    }
+}
+
 internal class BrowseEdgeColumn(context: Context, attrs: AttributeSet) : EdgeColumn(context, attrs) {
     override val header by lazy { findViewById<View>(R.id.heading) }
     override val body by lazy { findViewById<LibraryCoverGroup>(R.id.cover_group) }
@@ -80,22 +130,18 @@ internal class BrowseEdgeColumn(context: Context, attrs: AttributeSet) : EdgeCol
     private val message by lazy { findViewById<View>(R.id.message) }
     override val floats get() = !message.isVisible && body.isVisible && results?.isVisible == true
     override val drawHeaderScrim = false
-    private val headerClip = Rect()
+    private val collapsible by lazy { CollapsibleHeader(header) }
     private var observedResults: LibraryBrowseList? = null
-    private var headerHeight = 0
-    private var collapseOffset = 0
 
     override fun headerMeasured(height: Int) {
         observeResults()
-        headerHeight = height
-        collapseOffset = collapseOffset.coerceIn(0, headerHeight)
-        applyHeaderPosition()
+        collapsible.setHeight(height)
     }
 
     override fun headerNotFloating() {
         observedResults?.onHeaderScroll = null
         observedResults = null
-        resetHeader()
+        collapsible.reset()
     }
 
     override fun clearBodyTop(pixels: Int) {
@@ -112,34 +158,7 @@ internal class BrowseEdgeColumn(context: Context, attrs: AttributeSet) : EdgeCol
 
     private fun onBrowseScroll(delta: Int, atTop: Boolean) {
         if (!floats) return
-        if (atTop) {
-            setCollapseOffset(0)
-            return
-        }
-        if (delta != 0) setCollapseOffset(collapseOffset + delta)
-    }
-
-    private fun setCollapseOffset(value: Int) {
-        val offset = value.coerceIn(0, headerHeight)
-        if (collapseOffset == offset) return
-        collapseOffset = offset
-        applyHeaderPosition()
-    }
-
-    private fun applyHeaderPosition() {
-        header.translationY = -collapseOffset.toFloat()
-        if (collapseOffset == 0) {
-            header.clipBounds = null
-        } else {
-            headerClip.set(0, collapseOffset, header.measuredWidth, headerHeight)
-            header.clipBounds = headerClip
-        }
-    }
-
-    private fun resetHeader() {
-        collapseOffset = 0
-        header.translationY = 0f
-        header.clipBounds = null
+        collapsible.onScroll(delta, atTop)
     }
 }
 

@@ -55,6 +55,9 @@ internal class GlobalSearchPage(
     private var artworkActive = false
     private val scrim = TopScrollScrim(context)
     private val header: FrameLayout
+    private val headerCollapse: CollapsibleHeader by lazy {
+        CollapsibleHeader(header) { offset -> scrim.translationY = -offset.toFloat() }
+    }
     private var topInset = 0
     private val skeleton = PendingResults()
     internal val showingPendingRows get() = skeleton.isVisible
@@ -102,6 +105,9 @@ internal class GlobalSearchPage(
         }, LayoutParams(-1, -1))
         addView(scrim, LayoutParams(-1, headerHeight + dp(20)))
         addView(header, LayoutParams(-1, headerHeight))
+        headerCollapse.setHeight(headerHeight)
+        observeHeaderScroll(left)
+        observeHeaderScroll(right)
         input.query.setText(saved?.getString("global.query").orEmpty())
         input.query.setSelection(input.query.length())
         input.clear.isVisible = query.isNotEmpty()
@@ -129,6 +135,7 @@ internal class GlobalSearchPage(
         header.requestLayout()
         scrim.layoutParams.height = clearance + dp(20)
         scrim.requestLayout()
+        headerCollapse.setHeight(headerHeight)
         for (list in listOf(left, right)) list.setPadding(0, clearance, 0, list.paddingBottom)
         (divider.layoutParams as LinearLayout.LayoutParams).topMargin = clearance + dp(12)
         divider.requestLayout()
@@ -213,6 +220,7 @@ internal class GlobalSearchPage(
         if (groups != null && displayed == groups) return
         if (groups != null) rememberPositions()
         displayed = groups
+        if (groups == null || empty.isVisible) headerCollapse.reset()
         val collections = buildList {
             groups ?: return@buildList
             if (groups.albums.isNotEmpty()) add(Section(R.string.library_category_albums, groups.albums))
@@ -238,6 +246,39 @@ internal class GlobalSearchPage(
         override fun dispatchDraw(canvas: Canvas) {
             edgeFade.draw(canvas) { super.dispatchDraw(canvas) }
         }
+    }
+
+    private fun observeHeaderScroll(list: ListView) {
+        var scrolling = false
+        var previousFirst: Int? = null
+        var previousTopOffset = 0
+        list.setOnScrollListener(object : AbsListView.OnScrollListener {
+            override fun onScrollStateChanged(view: AbsListView, scrollState: Int) {
+                scrolling = scrollState != AbsListView.OnScrollListener.SCROLL_STATE_IDLE
+            }
+
+            override fun onScroll(view: AbsListView, first: Int, visible: Int, total: Int) {
+                val firstChild = view.getChildAt(0) ?: run {
+                    previousFirst = null
+                    return
+                }
+                val topOffset = firstChild.top - view.paddingTop
+                val atTop = first == 0 && topOffset >= 0
+                val previous = previousFirst
+                if (atTop) {
+                    if (scrolling) headerCollapse.onScroll(0, true)
+                } else if (scrolling && previous != null) {
+                    val delta = if (first == previous) {
+                        previousTopOffset - topOffset
+                    } else {
+                        (first - previous) * firstChild.height
+                    }
+                    if (delta != 0) headerCollapse.onScroll(delta, false)
+                }
+                previousFirst = first
+                previousTopOffset = topOffset
+            }
+        })
     }
 
     private fun results(viewId: Int) = SearchResults(context).apply {
