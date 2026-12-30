@@ -11,6 +11,7 @@ import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
+import android.graphics.drawable.RippleDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
@@ -144,6 +145,8 @@ internal class HomePage(
         isClickable = true
         isFocusable = true
         setPadding(dp(6), dp(8), dp(2), dp(8))
+        minimumHeight = dp(48)
+        background = RippleDrawable(ColorStateList.valueOf(ColorUtils.setAlphaComponent(gold, 0x33)), null, null)
         contentDescription = context.getString(R.string.home_resume)
         addView(ImageView(context).apply {
             setImageResource(R.drawable.ic_player_play)
