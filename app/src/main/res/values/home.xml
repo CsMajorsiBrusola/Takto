@@ -18,7 +18,6 @@
     <string name="home_rediscover_subtitle">Something you haven’t heard in a while.</string>
     <string name="home_something_to_listen_to">Something to listen to</string>
     <string name="home_from_collection">FROM YOUR COLLECTION</string>
-    <string name="home_seek">Playback position</string>
     <string name="home_play">Play</string>
     <string name="home_resume">Resume</string>
     <string name="home_pause">Pause</string>

@@ -970,7 +970,6 @@ internal class CollectionPresenter(
             lastLibrary = state
         }
         if (player != previous) {
-            home.updateSeekPlayback(player)
             renderMini(player, previous)
             settings.renderPlayback(player)
             lastPlayer = player

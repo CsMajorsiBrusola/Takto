@@ -10,16 +10,12 @@ import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.RippleDrawable
 import android.net.Uri
 import android.os.Bundle
-import android.os.SystemClock
 import android.text.TextUtils
-import android.text.format.DateUtils
 import android.view.Gravity
 import android.view.View
-import android.view.animation.AccelerateDecelerateInterpolator
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
@@ -27,7 +23,6 @@ import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.SeekBar
 import android.widget.TextView
 import androidx.appcompat.content.res.AppCompatResources
 import androidx.core.graphics.ColorUtils
@@ -36,7 +31,6 @@ import androidx.core.view.doOnLayout
 import androidx.core.view.doOnNextLayout
 import androidx.core.view.isVisible
 import com.takto.app.R
-import com.takto.app.TaktoPortraitSeekBar
 import com.takto.app.library.Album
 import com.takto.app.library.ArtworkPalette
 import com.takto.app.library.ArtworkImage
@@ -168,38 +162,6 @@ internal class HomePage(
             playback.togglePlayback()
         }
     }
-    private val seek = TaktoPortraitSeekBar(context, null).apply {
-        max = 1000
-        contentDescription = context.getString(R.string.home_seek)
-        progressDrawable = (AppCompatResources.getDrawable(context, R.drawable.bg_player_seek_track)
-            ?.mutate() as? LayerDrawable)?.apply {
-            for (index in 0 until numberOfLayers) {
-                setLayerHeight(index, dp(3))
-                setLayerGravity(index, Gravity.CENTER_VERTICAL or Gravity.FILL_HORIZONTAL)
-            }
-        }
-        thumb = AppCompatResources.getDrawable(context, R.drawable.bg_player_seek_thumb)
-        setPadding(dp(4), 0, dp(4), 0)
-    }
-    private val elapsed = label(10f)
-    private val total = label(10f)
-    private var seekExpansion = 0f
-    private val seekTray = object : FrameLayout(context) {
-        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
-            setMeasuredDimension(measuredWidth, (measuredHeight * seekExpansion).roundToInt())
-        }
-    }.apply { isVisible = false }
-    private var seekShown = false
-    private var seekAnimation: ValueAnimator? = null
-    private var seekTickAt = 0L
-    private val seekTick = Runnable {
-        seekTickAt = 0L
-        syncSeekWindow()
-    }
-    private var seekPlaybackId = saved?.getString("home.seek.media")
-    private var seekPlaying = saved?.getBoolean("home.seek.playing") ?: false
-    private var seekDeadline = saved?.getLong("home.seek.deadline") ?: 0L
     private val welcome = column().apply {
         gravity = Gravity.CENTER
         addView(label(18f, bold = true).apply { setText(R.string.home_welcome) })
@@ -250,8 +212,6 @@ internal class HomePage(
     private var state = PlaybackState()
     private var track: Track? = null
     private var artId: String? = null
-    private var seekMediaId: String? = null
-    private var dragging = false
     private var recent: List<Album>? = null
     private var added: List<Track> = emptyList()
     private var rediscover: Album? = null
@@ -324,65 +284,21 @@ internal class HomePage(
             setOnClickListener { showPlayer() }
         }
         controls.addView(info, LinearLayout.LayoutParams(-1, -2))
-        seekTray.addView(column().apply {
-            addView(seek, LinearLayout.LayoutParams(-1, dp(if (compact) 32 else 40)))
-            addView(LinearLayout(context).apply {
-                addView(elapsed, LinearLayout.LayoutParams(0, -2, 1f))
-                addView(total)
-            })
-        }, LayoutParams(-1, -2))
-        controls.addView(seekTray, LinearLayout.LayoutParams(-1, -2))
-        seek.onSeekTouchReset = { seekMediaId = null }
-        seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onStartTrackingTouch(bar: SeekBar) {
-                dragging = true
-                seekMediaId = state.mediaId
-                revealSeek()
-            }
-
-            override fun onStopTrackingTouch(bar: SeekBar) {
-                seekMediaId?.let { seekTo(it, bar.progress) }
-                dragging = false
-                seekMediaId = null
-                revealSeek()
-            }
-
-            override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
-                if (!fromUser) return
-                if (dragging) {
-                    if (seekMediaId == state.mediaId) elapsed.text = time(position(progress))
-                } else {
-                    state.mediaId?.let { seekTo(it, progress) }
-                    revealSeek()
-                }
-            }
-        })
     }
-
-    private fun seekTo(id: String, progress: Int) {
-        if (id == state.mediaId && state.canSeek) playback.seek(id, position(progress))
-    }
-
-    private fun position(progress: Int) = ((duration() ?: 0L) * progress.toDouble() / seek.max).toLong()
-
-    private fun duration() = state.durationMs?.takeIf { it > 0 } ?: track?.durationMs?.takeIf { it > 0 }
 
     fun show(visible: Boolean, active: Boolean = visible) {
         if (isVisible == visible && pageActive == active) return
         isVisible = visible
         pageActive = active
-        if (!visible || !active) resetSeek()
         syncSkeletonPulse()
     }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        if (isVisible && state.isPlaying) syncSeekWindow()
         syncSkeletonPulse()
     }
 
     override fun onDetachedFromWindow() {
-        resetSeek()
         stopSkeletonPulse()
         adaptiveCardSurfaces.values.forEach { surface ->
             surface.animator?.end()
@@ -439,86 +355,6 @@ internal class HomePage(
         adaptiveCardSurfaces[view] = AdaptiveCardSurface(adaptiveCardColor)
     }
 
-    private fun revealSeek(animate: Boolean = true) {
-        if (!isVisible || artId == null || !state.isPlaying) return
-        seekDeadline = SystemClock.elapsedRealtime() + SEEK_VISIBLE_MS
-        syncSeekWindow(animate)
-    }
-
-    fun updateSeekPlayback(update: PlaybackState) {
-        val id = update.mediaId?.takeUnless { update.hasPlaybackError }
-        val playing = id != null && update.isPlaying
-        if (playing && (!seekPlaying || id != seekPlaybackId)) {
-            seekDeadline = SystemClock.elapsedRealtime() + SEEK_VISIBLE_MS
-        } else if (!playing && (id != null || update.isConnected || update.connectionFailed || update.hasPlaybackError)) {
-            seekDeadline = 0L
-        } else if (!playing && !update.isConnected) {
-            // Controller reconnects during recreation. Keep the restored deadline until it reports state.
-            return
-        }
-        seekPlaybackId = id
-        seekPlaying = playing
-    }
-
-    private fun syncSeekWindow(animate: Boolean = true) {
-        if (!isVisible || !pageActive) return
-        val remaining = seekDeadline - SystemClock.elapsedRealtime()
-        val shouldShow = state.isPlaying && artId != null && (dragging || remaining > 0L)
-        setSeekShown(shouldShow, animate)
-        if (shouldShow) renderProgress()
-        if (shouldShow && !dragging && isAttachedToWindow) {
-            val delay = remaining.coerceAtMost(PROGRESS_INTERVAL_MS)
-            val tickAt = SystemClock.elapsedRealtime() + delay
-            if (seekTickAt == 0L || tickAt < seekTickAt) {
-                removeCallbacks(seekTick)
-                seekTickAt = tickAt
-                postDelayed(seekTick, delay)
-            }
-        } else stopSeekTick()
-    }
-
-    private fun resetSeek() {
-        stopSeekTick()
-        seekMediaId = null
-        dragging = false
-        setSeekShown(false, animate = false)
-    }
-
-    private fun stopSeekTick() {
-        if (seekTickAt == 0L) return
-        removeCallbacks(seekTick)
-        seekTickAt = 0L
-    }
-
-    private fun setSeekShown(shown: Boolean, animate: Boolean = true) {
-        if (shown == seekShown && animate) return
-        seekShown = shown
-        seekAnimation?.cancel()
-        seekAnimation = null
-        seek.isEnabled = shown && state.canSeek && duration() != null
-        seekTray.importantForAccessibility = if (shown) IMPORTANT_FOR_ACCESSIBILITY_AUTO
-            else IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-        val target = if (shown) 1f else 0f
-        if (!animate || !isAttachedToWindow || !card.isLaidOut) {
-            applySeekExpansion(target)
-            return
-        }
-        seekAnimation = ValueAnimator.ofFloat(seekExpansion, target).apply {
-            duration = 275L
-            interpolator = AccelerateDecelerateInterpolator()
-            addUpdateListener { applySeekExpansion(it.animatedValue as Float) }
-            start()
-        }
-    }
-
-    private fun applySeekExpansion(expansion: Float) {
-        if (seekExpansion == expansion) return
-        seekExpansion = expansion
-        seekTray.alpha = expansion
-        seekTray.isVisible = expansion > 0f
-        seekTray.requestLayout()
-    }
-
     fun setFooterClearance(px: Int) {
         footerClearance = px
         scroll.edgeFade.setClearance(px)
@@ -573,17 +409,10 @@ internal class HomePage(
         loading: Boolean = false,
         firstListen: Boolean = false,
     ) {
-        updateSeekPlayback(update)
         state = update
         track = currentTrack
         val id = update.mediaId?.takeUnless { update.hasPlaybackError }
         val available = id != null
-        val tappable = available && update.isPlaying
-        if (card.isClickable != tappable) {
-            card.setOnClickListener(if (tappable) View.OnClickListener { revealSeek() } else null)
-            card.isClickable = tappable
-            card.isFocusable = tappable
-        }
         controls.isVisible = available
         pendingHero.isVisible = !available && loading
         welcome.isVisible = !available && !loading && !firstListen
@@ -593,11 +422,8 @@ internal class HomePage(
         val songChanged = previousId != id
         if (songChanged) {
             artId = id
-            seekMediaId = null
-            dragging = false
             if (id == null) {
                 playbackImage.clear()
-                resetSeek()
             } else playbackImage.bind(scope, 0) { size ->
                 artwork.lookup(Uri.parse(id), size).also { result ->
                     if (artId == id) result.bitmap?.let { onPlaybackPalette(id, it) }
@@ -614,23 +440,6 @@ internal class HomePage(
         play.isVisible = showResume
         play.isEnabled = update.isConnected
         play.alpha = if (update.isConnected) 1f else 0.45f
-        seek.isEnabled = seekShown && update.canSeek && duration() != null
-        updateText(total, duration()?.let(::time) ?: context.getString(R.string.unknown_duration))
-        if (!update.isPlaying) {
-            seekMediaId = null
-            dragging = false
-        }
-        syncSeekWindow()
-    }
-
-    fun renderProgress() {
-        if (dragging || !isVisible || !seekShown || artId == null) return
-        val position = (if (state.isPlaying) playback.positionMs(state.mediaId) else state.positionMs)
-            .coerceAtLeast(0)
-        val duration = duration()
-        seek.progress = if (duration == null) 0
-            else (position.coerceAtMost(duration).toDouble() / duration * seek.max).roundToInt()
-        updateText(elapsed, time(position))
     }
 
     fun renderCollections(
@@ -704,9 +513,6 @@ internal class HomePage(
     fun save(out: Bundle) {
         out.putInt("home.scroll", restoreScroll.takeIf { it > 0 } ?: scroll.scrollY)
         out.putInt("home.recent.scroll", recentScroll?.scrollX ?: restoreRecent)
-        out.putString("home.seek.media", seekPlaybackId)
-        out.putBoolean("home.seek.playing", seekPlaying)
-        out.putLong("home.seek.deadline", seekDeadline)
     }
 
     private fun heading(host: LinearLayout, title: Int, subtitle: Int) {
@@ -1066,7 +872,6 @@ internal class HomePage(
     private fun albumArtist(album: Album) = album.artist ?: context.getString(
         if (album.compilation) R.string.various_artists else R.string.unknown_artist
     )
-    private fun time(ms: Long) = DateUtils.formatElapsedTime(ms / 1000)
     private fun updateText(view: TextView, text: String) {
         if (view.text != text) view.text = text
     }
@@ -1091,8 +896,6 @@ internal class HomePage(
     private fun dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
 
     private companion object {
-        const val SEEK_VISIBLE_MS = 2_000L
-        const val PROGRESS_INTERVAL_MS = 250L
         const val MAX_ADDED_ROWS = 5
     }
 }
