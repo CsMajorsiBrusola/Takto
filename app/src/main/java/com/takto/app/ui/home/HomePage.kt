@@ -790,12 +790,26 @@ internal class HomePage(
             caption = R.string.home_from_collection,
             action = {
                 addView(ImageButton(context).apply {
-                    background = AppCompatResources.getDrawable(context, R.drawable.bg_player_play)
-                    imageTintList = ColorStateList.valueOf(carbon)
+                    val circle = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(0x1AFFFFFF)
+                        setStroke(dp(1), 0x1FFFFFFF)
+                    }
+                    background = RippleDrawable(
+                        ColorStateList.valueOf(0x2EFFFFFF),
+                        circle,
+                        GradientDrawable().apply {
+                            shape = GradientDrawable.OVAL
+                            setColor(Color.WHITE)
+                        },
+                    )
+                    imageTintList = ColorStateList.valueOf(Color.WHITE)
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    setPadding(dp(11), dp(11), dp(11), dp(11))
                     setImageResource(R.drawable.ic_player_play)
                     contentDescription = context.getString(R.string.home_play)
                     setOnClickListener { onPlaySuggestion(track) }
-                }, LinearLayout.LayoutParams(dp(48), dp(48)))
+                }, LinearLayout.LayoutParams(dp(40), dp(40)))
             },
         ) { onPlaySuggestion(track) }
     }
