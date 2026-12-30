@@ -64,6 +64,7 @@ internal class CollectionPresenter(
     private val insets: WindowInsetsControllerCompat,
     private val refresh: () -> Unit,
     private val showPlayer: () -> Unit,
+    private val onMiniPlayerDrag: ((MotionEvent) -> Unit)? = null,
     pickPhoto: () -> Unit = {},
     private val onBrowseSearchVisibilityChanged: (Boolean) -> Unit,
     saved: Bundle?,
@@ -664,25 +665,38 @@ internal class CollectionPresenter(
         var miniDownY = 0f
         var miniSwipedUp = false
         ui.openPlayer.setOnTouchListener { view, event ->
+            val drag = onMiniPlayerDrag
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    miniDownX = event.x
-                    miniDownY = event.y
+                    miniDownX = event.rawX
+                    miniDownY = event.rawY
                     miniSwipedUp = false
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    val dx = event.x - miniDownX
-                    val dy = event.y - miniDownY
+                    val dx = event.rawX - miniDownX
+                    val dy = event.rawY - miniDownY
                     if (!miniSwipedUp && dy < -miniTouchSlop && kotlin.math.abs(dy) > kotlin.math.abs(dx)) {
                         miniSwipedUp = true
+                        view.isPressed = false
                         view.parent?.requestDisallowInterceptTouchEvent(true)
-                        showPlayer()
+                        if (drag != null) drag(event) else showPlayer()
+                        return@setOnTouchListener true
+                    }
+                    if (miniSwipedUp && drag != null) {
+                        drag(event)
+                        return@setOnTouchListener true
+                    }
+                }
+                MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_POINTER_UP -> {
+                    if (miniSwipedUp && drag != null) {
+                        drag(event)
                         return@setOnTouchListener true
                     }
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     if (miniSwipedUp) {
                         miniSwipedUp = false
+                        drag?.invoke(event)
                         return@setOnTouchListener true
                     }
                 }

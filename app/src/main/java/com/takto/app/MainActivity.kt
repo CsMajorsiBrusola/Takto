@@ -160,6 +160,7 @@ class MainActivity : AppCompatActivity() {
                 } else permissionRequest.launch(audioPermission)
             },
             showPlayer = { showPlayer(true) },
+            onMiniPlayerDrag = ::handleMiniPlayerDrag,
             pickPhoto = { playlistPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
             onBrowseSearchVisibilityChanged = { visible ->
                 browseSearchVisible = visible
@@ -348,6 +349,14 @@ class MainActivity : AppCompatActivity() {
         syncSearchKeyboardMode()
         closePlayerOnBack.isEnabled = show
         collection.setActive(!show && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+    }
+
+    private fun handleMiniPlayerDrag(event: android.view.MotionEvent) {
+        if (!binding.playerSheet.isDragging && event.actionMasked == android.view.MotionEvent.ACTION_MOVE) {
+            player.setVisible(true)
+            player.render(playback.state.value)
+        }
+        binding.playerSheet.onExternalDragEvent(event)
     }
 
     private fun showPlayer(show: Boolean, animate: Boolean = true) {
