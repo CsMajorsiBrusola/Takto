@@ -139,28 +139,31 @@ internal class HomePage(
     }
     private val artist = label(12f)
     private val quality = label(10f, gold)
-    private val play = LinearLayout(context).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
+    private val play = TextView(context).apply {
+        setText(R.string.home_resume)
+        textSize = 11f
+        setTextColor(0xFF111111.toInt())
+        typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        includeFontPadding = false
+        letterSpacing = .02f
+        gravity = Gravity.CENTER
         isClickable = true
         isFocusable = true
-        setPadding(dp(6), dp(8), dp(2), dp(8))
-        minimumHeight = dp(48)
-        background = RippleDrawable(ColorStateList.valueOf(ColorUtils.setAlphaComponent(gold, 0x33)), null, null)
+        val verticalPadding = dp(if (compact) 5 else 7)
+        setPadding(dp(14), verticalPadding, dp(14), verticalPadding)
+        val pill = GradientDrawable().apply {
+            setColor(gold)
+            cornerRadius = dp(999).toFloat()
+        }
+        background = RippleDrawable(
+            ColorStateList.valueOf(0x33000000),
+            pill,
+            GradientDrawable().apply {
+                setColor(Color.WHITE)
+                cornerRadius = dp(999).toFloat()
+            },
+        )
         contentDescription = context.getString(R.string.home_resume)
-        addView(ImageView(context).apply {
-            setImageResource(R.drawable.ic_player_play)
-            imageTintList = ColorStateList.valueOf(gold)
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }, LinearLayout.LayoutParams(dp(14), dp(14)))
-        addView(TextView(context).apply {
-            setText(R.string.home_resume)
-            textSize = 13f
-            setTextColor(gold)
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            includeFontPadding = false
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(5) })
         setOnClickListener {
             playback.togglePlayback()
         }
@@ -317,13 +320,10 @@ internal class HomePage(
             addView(title)
             addView(artist)
             addView(quality)
+            addView(play, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(if (compact) 4 else 6) })
             setOnClickListener { showPlayer() }
         }
-        controls.addView(LinearLayout(context).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            addView(info, LinearLayout.LayoutParams(0, -2, 1f))
-            addView(play, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(10) })
-        })
+        controls.addView(info, LinearLayout.LayoutParams(-1, -2))
         seekTray.addView(column().apply {
             addView(seek, LinearLayout.LayoutParams(-1, dp(if (compact) 32 else 40)))
             addView(LinearLayout(context).apply {
@@ -609,7 +609,9 @@ internal class HomePage(
         updateText(title, update.title ?: context.getString(R.string.unknown_track))
         updateText(artist, update.artist ?: context.getString(R.string.unknown_artist))
         updateText(quality, audioQuality())
-        play.isVisible = !update.willPlay
+        val showResume = !update.willPlay
+        quality.isVisible = !showResume
+        play.isVisible = showResume
         play.isEnabled = update.isConnected
         play.alpha = if (update.isConnected) 1f else 0.45f
         seek.isEnabled = seekShown && update.canSeek && duration() != null
