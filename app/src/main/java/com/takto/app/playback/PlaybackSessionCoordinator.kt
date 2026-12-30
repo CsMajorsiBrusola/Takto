@@ -27,8 +27,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.FileNotFoundException
@@ -102,12 +100,6 @@ internal class PlaybackSessionCoordinator(
         ContextCompat.registerReceiver(context, storageReceiver, IntentFilter(Intent.ACTION_MEDIA_MOUNTED).apply {
             addDataScheme("file")
         }, ContextCompat.RECEIVER_NOT_EXPORTED)
-        playbackScope.launch {
-            while (isActive) {
-                delay(15_000)
-                if (player.isPlaying) checkpoint()
-            }
-        }
         restore()
     }
 
@@ -135,7 +127,7 @@ internal class PlaybackSessionCoordinator(
                     val saved = result.snapshot
                     source = saved.source
                     player.playWhenReady = false
-                    player.setMediaItems(result.items, saved.index, saved.positionMs)
+                    player.setMediaItems(result.items, saved.index, 0L)
                     player.setShuffleOrder(ShuffleOrder.DefaultShuffleOrder(saved.shuffleOrder.toIntArray(), System.nanoTime()))
                     player.shuffleModeEnabled = saved.shuffle
                     player.repeatMode = saved.repeatMode
@@ -170,9 +162,8 @@ internal class PlaybackSessionCoordinator(
         }
         if (events.containsAny(
                 Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_TIMELINE_CHANGED,
-                Player.EVENT_PLAY_WHEN_READY_CHANGED, Player.EVENT_POSITION_DISCONTINUITY,
                 Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED, Player.EVENT_REPEAT_MODE_CHANGED,
-                Player.EVENT_PLAYBACK_PARAMETERS_CHANGED, Player.EVENT_PLAYBACK_STATE_CHANGED,
+                Player.EVENT_PLAYBACK_PARAMETERS_CHANGED,
             )) checkpoint()
     }
 
@@ -209,7 +200,7 @@ internal class PlaybackSessionCoordinator(
         hasQueue = true
         writes.trySend(PlaybackSessionSnapshot(
             queue = previousQueue, shuffleOrder = previousOrder, index = player.currentMediaItemIndex,
-            positionMs = player.currentPosition.coerceAtLeast(0), shuffle = player.shuffleModeEnabled,
+            positionMs = 0L, shuffle = player.shuffleModeEnabled,
             repeatMode = player.repeatMode, source = source, updatedAt = System.currentTimeMillis(),
             speed = player.playbackParameters.speed,
         ))

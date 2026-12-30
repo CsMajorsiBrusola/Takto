@@ -435,9 +435,8 @@ internal class HomePage(
         updateText(title, update.title ?: context.getString(R.string.unknown_track))
         updateText(artist, update.artist ?: context.getString(R.string.unknown_artist))
         updateText(quality, audioQuality())
-        val showResume = !update.willPlay
-        quality.isVisible = !showResume
-        play.isVisible = showResume
+        quality.isVisible = false
+        play.isVisible = true
         play.isEnabled = update.isConnected
         play.alpha = if (update.isConnected) 1f else 0.45f
     }
