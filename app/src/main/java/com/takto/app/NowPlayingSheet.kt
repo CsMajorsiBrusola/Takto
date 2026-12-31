@@ -82,7 +82,11 @@ internal class NowPlayingSheet(
         modal.onDragChanged = listener
     }
 
+    var surfaceColor = carbon
+        private set
+
     fun setSurface(color: Int) {
+        surfaceColor = ColorUtils.blendARGB(color, carbon, .21f)
         val surface = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
             intArrayOf(color, ColorUtils.blendARGB(color, carbon, .42f)))
         val radius = dp(28).toFloat()

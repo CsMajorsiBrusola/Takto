@@ -239,7 +239,6 @@ internal class NowPlayingQueue(
         private val foregroundRow = LinearLayout(context).apply {
             minimumHeight = dp(62)
             gravity = Gravity.CENTER_VERTICAL
-            background = sheet.rounded(sheet.carbon, 0)
             if (!playing) addView(remove, LinearLayout.LayoutParams(dp(40), dp(48)))
             addView(cover, LinearLayout.LayoutParams(dp(44), dp(44)))
             addView(LinearLayout(context).apply {
@@ -257,7 +256,6 @@ internal class NowPlayingQueue(
         init {
             swipeSurface?.let { addView(it, LayoutParams(-1, -1)) }
             addView(foregroundRow)
-            if (playing) foregroundRow.background = null
         }
 
         fun renderPlay(active: Boolean, enabled: Boolean) {
@@ -273,6 +271,7 @@ internal class NowPlayingQueue(
 
         fun bind(entry: PlaybackConnection.QueueEntry, bound: PlaybackConnection.QueueSnapshot) {
             tag = entry.uid
+            background = null
             val info = entry.item.mediaMetadata
             name.text = info.title ?: context.getText(R.string.unknown_track)
             artist.text = info.artist ?: context.getText(R.string.unknown_artist)
@@ -330,6 +329,8 @@ internal class NowPlayingQueue(
                     start = event.rawY
                     list.lockRowGesture()
                     handle.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                    // Opaque only while lifted, so rows passing underneath don't show through.
+                    row.background = sheet.rounded(sheet.surfaceColor, 8)
                     row.translationZ = dp(5).toFloat()
                     true
                 }
@@ -355,7 +356,8 @@ internal class NowPlayingQueue(
                         val child = list.getChildAt(index)
                         if (child !== row) child.translationY = 0f
                     }
-                    row.animate().translationY(0f).translationZ(0f).setDuration(130).start()
+                    row.animate().translationY(0f).translationZ(0f).setDuration(130)
+                        .withEndAction { row.background = null }.start()
                     if (event.actionMasked == MotionEvent.ACTION_UP) {
                         if (abs(event.rawY - start) < ViewConfiguration.get(context).scaledTouchSlop) {
                             button.performClick()
