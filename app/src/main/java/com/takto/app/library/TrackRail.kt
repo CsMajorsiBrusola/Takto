@@ -2,10 +2,9 @@ package com.takto.app.library
 
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.Color
+import android.graphics.Color.TRANSPARENT
 import android.graphics.Paint
 import android.graphics.Typeface
-import android.graphics.drawable.ColorDrawable
 import android.util.AttributeSet
 import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
@@ -22,12 +21,15 @@ import com.takto.app.databinding.AlbumTrackBinding
 import com.takto.app.ui.BottomScrollFade
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import androidx.core.graphics.drawable.toDrawable
+import androidx.core.view.isEmpty
+import androidx.core.graphics.withClip
 
 internal class TrackRail(context: Context, attrs: AttributeSet) : ListView(context, attrs) {
     private val edgeFade = BottomScrollFade(this)
     private val rowHeight = resources.getDimensionPixelSize(R.dimen.library_track_row_height)
     private val snap = Runnable { centerNearestTrack() }
-    val artworkHeader = FrameLayout(context).apply { layoutParams = AbsListView.LayoutParams(-1, 0) }
+    val artworkHeader = FrameLayout(context).apply { layoutParams = LayoutParams(-1, 0) }
     var onHeroScroll: (Int) -> Unit = {}
     var footerClearance = 0
         private set
@@ -44,8 +46,8 @@ internal class TrackRail(context: Context, attrs: AttributeSet) : ListView(conte
         addHeaderView(artworkHeader, null, false)
         divider = null
         dividerHeight = 0
-        cacheColorHint = Color.TRANSPARENT
-        selector = ColorDrawable(Color.TRANSPARENT)
+        cacheColorHint = TRANSPARENT
+        selector = TRANSPARENT.toDrawable()
         clipToPadding = false
         isVerticalScrollBarEnabled = false
         setOnScrollListener(object : OnScrollListener {
@@ -129,10 +131,27 @@ internal class TrackRail(context: Context, attrs: AttributeSet) : ListView(conte
         val ready = abs(distance) >= threshold(row)
         val start = if (right) row.left.toFloat() else row.right + distance
         val end = if (right) row.left + distance else row.right.toFloat()
-        swipePaint.color = ContextCompat.getColor(context,
-            if (ready) R.color.player_champagne else R.color.player_graphite)
-        swipePaint.alpha = if (ready) 150 else 110
-        canvas.drawRect(start, row.top.toFloat(), end, row.bottom.toFloat(), swipePaint)
+        val color = if (distance > 0) 0xFF4E7D5B.toInt()   // right: queue (green)
+            else 0xFF9A4652.toInt()                        // left: like (rose)
+        swipePaint.color = color
+        swipePaint.alpha = if (ready) 220 else 110
+        if (row.background == null) {
+            canvas.drawRect(start, row.top.toFloat(), end, row.bottom.toFloat(), swipePaint)
+        } else {
+            // Fill everything in the row's slot except the rounded shape of the moved row.
+            val radius = 10 * density
+            val top = row.top.toFloat()
+            val bottom = row.bottom.toFloat()
+            val path = android.graphics.Path().apply {
+                fillType = android.graphics.Path.FillType.EVEN_ODD
+                addRect(row.left.toFloat(), top, row.right.toFloat(), bottom, android.graphics.Path.Direction.CW)
+                addRoundRect(row.left + distance, top, row.right + distance, bottom,
+                    radius, radius, android.graphics.Path.Direction.CW)
+            }
+            canvas.withClip(row.left.toFloat(), top, row.right.toFloat(), bottom) {
+                drawPath(path, swipePaint)
+            }
+        }
         val drawable = when {
             right -> queueIcon
             isTrackLiked(trackPosition(swipePosition)) -> likedIcon
@@ -141,11 +160,10 @@ internal class TrackRail(context: Context, attrs: AttributeSet) : ListView(conte
         val size = (24 * density).roundToInt()
         val x = if (right) row.left + (20 * density).roundToInt() else row.right - (20 * density).roundToInt() - size
         val y = (row.top + row.bottom - size) / 2
-        canvas.save()
-        canvas.clipRect(start, row.top.toFloat(), end, row.bottom.toFloat())
-        drawable.setBounds(x, y, x + size, y + size)
-        drawable.draw(canvas)
-        canvas.restore()
+        canvas.withClip(start, row.top.toFloat(), end, row.bottom.toFloat()) {
+            drawable.setBounds(x, y, x + size, y + size)
+            drawable.draw(this)
+        }
     }
 
     private fun beginSwipe(event: MotionEvent) {
@@ -273,7 +291,8 @@ internal class TrackRail(context: Context, attrs: AttributeSet) : ListView(conte
         requestLayout()
     }
 
-    private fun centerFor(height: Int): Float = focusAxis?.coerceIn(0f, height.toFloat()) ?: height / 2f
+    private fun centerFor(height: Int): Float =
+        focusAxis?.coerceIn(0f, height.toFloat()) ?: (height / 2f)
 
     private fun focusViewport(height: Int) = (height - headerClearance - paddingBottom).coerceAtLeast(0)
 
@@ -328,7 +347,7 @@ internal class TrackRail(context: Context, attrs: AttributeSet) : ListView(conte
     }
 
     private fun updateRows() {
-        if (childCount == 0 || height == 0) return
+        if (isEmpty() || height == 0) return
         val center = if (focusAxis == null && !hasHero) portraitCenter() else centerFor(height)
         val focusCenter = if (!hasHero && focusAxis == null) center + headerClearance else center
         val closest = portraitTarget?.coerceIn(0, (rowCount - 1).coerceAtLeast(0))?.let { adapterPosition(it) - firstVisiblePosition }

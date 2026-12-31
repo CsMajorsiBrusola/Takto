@@ -82,7 +82,7 @@ internal class NowPlayingSheet(
         modal.onDragChanged = listener
     }
 
-    var surfaceColor = carbon
+    var surfaceColor: Int = carbon
         private set
 
     fun setSurface(color: Int) {
