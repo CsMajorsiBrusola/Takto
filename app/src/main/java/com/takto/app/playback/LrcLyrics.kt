@@ -24,8 +24,6 @@ internal data class LyricCue(val positionMs: Long, val lineIndex: Int)
 internal class LocalLyrics(val lines: List<LyricLine>, private val cues: List<LyricCue>) {
     val synchronized: Boolean get() = cues.isNotEmpty()
 
-    fun activeLine(positionMs: Long): Int = cueAt(positionMs)?.lineIndex ?: -1
-
     fun cueAt(positionMs: Long): LyricCue? {
         var low = 0
         var high = cues.lastIndex
@@ -93,14 +91,15 @@ internal object LrcLyrics {
         }
         val lines = ordinary.dropWhile { it.text.isBlank() }.dropLastWhile { it.text.isBlank() }.toMutableList()
         val cues = mutableListOf<LyricCue>()
+        var lastValidIndex: Int
         timed.groupBy { checkNotNull(it.positionMs) }.toSortedMap().forEach { (timestamp, group) ->
-            val position = timestamp + offset
+            val position = (timestamp + offset).coerceAtLeast(0L)
             val text = group.map { it.text }.filter(String::isNotBlank).distinct().joinToString("\n")
-            val index = if (text.isBlank()) -1 else {
+            if (text.isNotBlank()) {
                 lines += LyricLine(text, position)
-                lines.lastIndex
+                lastValidIndex = lines.lastIndex
+                cues += LyricCue(position, lastValidIndex)
             }
-            cues += LyricCue(position, index)
         }
         return LocalLyrics(lines, cues)
     }

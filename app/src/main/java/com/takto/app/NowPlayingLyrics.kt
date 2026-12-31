@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.time.Duration.Companion.milliseconds
 
 internal class NowPlayingLyrics(
     private val context: Context,
@@ -75,13 +76,17 @@ internal class NowPlayingLyrics(
         divider = null
         setPadding(0, dp(8), 0, dp(30))
         clipToPadding = false
-        setOnTouchListener { _, event ->
+        setOnTouchListener { view, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     touching = true
                     cancelScroll()
                 }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> touching = false
+                MotionEvent.ACTION_UP -> {
+                    touching = false
+                    view.performClick()
+                }
+                MotionEvent.ACTION_CANCEL -> touching = false
             }
             false
         }
@@ -169,7 +174,7 @@ internal class NowPlayingLyrics(
                         playback.state.map { it.isPlaying }.distinctUntilChanged().collectLatest { playing ->
                             while (playing) {
                                 syncPosition(playback.state.value)
-                                delay(50)
+                                delay(50.milliseconds)
                             }
                         }
                     }
@@ -214,9 +219,29 @@ internal class NowPlayingLyrics(
         sheet.postedLabel(artist, state.artist.orEmpty())
     }
 
+    private var lastScrolledIndex: Int = -1
+    private var lastActiveCue: LyricCue? = null
+
     private fun syncPosition(state: PlaybackState, reposition: Boolean = false) {
         if (!document.synchronized || loadedMedia != state.mediaId || loadedSource != state.lyrics) return
-        val next = document.cueAt(playback.positionMs(state.mediaId))
+
+        val positionMs = playback.positionMs(state.mediaId)
+        val rawCue = document.cueAt(positionMs)
+        val firstTimestamp = document.lines.firstOrNull()?.positionMs
+
+        // Keep the last active cue across brief null gaps once playback is past the first lyric line,
+        // so the highlight doesn't vanish mid-song.
+        val next = when {
+            rawCue != null -> rawCue
+            firstTimestamp != null && positionMs >= firstTimestamp -> lastActiveCue
+            else -> null
+        }
+        if (rawCue != null) {
+            lastActiveCue = rawCue
+        } else if (firstTimestamp == null || positionMs < firstTimestamp) {
+            lastActiveCue = null
+        }
+
         val previous = cue
         if (previous == next && !reposition) return
         cue = next
@@ -225,6 +250,7 @@ internal class NowPlayingLyrics(
         val nextIndex = next?.lineIndex ?: -1
         val adjacent = previousIndex < 0 || nextIndex == previousIndex + 1
         val animate = !reposition && lines.pillAnimationsEnabled()
+
         for (child in 0 until lines.childCount) {
             val index = lines.firstVisiblePosition + child
             val target = emphasis(index, next)
@@ -232,42 +258,74 @@ internal class NowPlayingLyrics(
                 (lines.getChildAt(child) as? LyricRow)?.emphasize(target, animate)
             }
         }
+
         if (following && !touching && !draggingSheet) {
-            if (nextIndex >= 0) scrollToActive(animate && adjacent)
-            else {
+            if (nextIndex >= 0) {
+                // Avoid re-triggering the same scroll tween on 50ms ticks.
+                if (reposition || nextIndex != lastScrolledIndex || scrollAnimation?.isRunning != true) {
+                    scrollToActive(animate && adjacent)
+                }
+            } else {
                 cancelScroll()
+                lastScrolledIndex = -1
                 if (reposition && next == null) lines.setSelection(0)
             }
         }
     }
 
     private fun scrollToActive(animate: Boolean = lines.pillAnimationsEnabled()) {
-        cancelScroll()
         val index = cue?.lineIndex ?: return
         if (index < 0) return
+
         if (lines.height == 0) {
             lines.doOnNextLayout {
-                if (following && !touching && lines.isAttachedToWindow && lines.height > 0 &&
-                    cue?.lineIndex == index) scrollToActive(false)
+                if (following && !touching && !draggingSheet && lines.isAttachedToWindow &&
+                    lines.height > 0 && cue?.lineIndex == index
+                ) {
+                    scrollToActive(animate = false)
+                }
             }
             return
         }
 
         val inset = (lines.height * .23f).toInt()
-        val row = lines.getChildAt(index - lines.firstVisiblePosition)
+        val firstVisible = lines.firstVisiblePosition
+        val lastVisibleExclusive = firstVisible + lines.childCount
+        val row = if (index in firstVisible until lastVisibleExclusive) {
+            lines.getChildAt(index - firstVisible)
+        } else {
+            null
+        }
         val distance = row?.top?.minus(lines.paddingTop + inset)
-        if (!animate || distance == null || abs(distance) > lines.height / 2) {
+
+        // If off-screen, jumping far, or animation is disabled, snap cleanly without stacking tweens.
+        if (!animate || row == null || distance == null || abs(distance) > lines.height / 2) {
+            cancelScroll()
+            lastScrolledIndex = index
             lines.setSelectionFromTop(index, inset)
             return
         }
 
-        if (distance == 0) return
+        if (distance == 0) {
+            lastScrolledIndex = index
+            return
+        }
+
+        // If already animating toward this exact line, let the current animator finish.
+        if (lastScrolledIndex == index && scrollAnimation?.isRunning == true) return
+
+        cancelScroll()
+        lastScrolledIndex = index
         var moved = 0
         scrollAnimation = ValueAnimator.ofInt(0, distance).apply {
             interpolator = easing
             duration = (300L + abs(distance)).coerceAtMost(400L)
-            addUpdateListener {
-                val offset = it.animatedValue as Int
+            addUpdateListener { anim ->
+                if (!lines.isAttachedToWindow || !following || touching || draggingSheet) {
+                    anim.cancel()
+                    return@addUpdateListener
+                }
+                val offset = anim.animatedValue as Int
                 lines.scrollListBy(offset - moved)
                 moved = offset
             }
@@ -285,9 +343,11 @@ internal class NowPlayingLyrics(
     }
 
     private fun emphasis(index: Int, cue: LyricCue?): Float {
-        if (!document.synchronized || index == cue?.lineIndex) return 1f
+        if (!document.synchronized) return 1f
+        if (cue == null) return .74f
+        if (index == cue.lineIndex) return 1f
         val time = document.lines.getOrNull(index)?.positionMs
-        return if (cue != null && (time == null || time <= cue.positionMs)) .48f else .74f
+        return if (time == null || time <= cue.positionMs) .48f else .74f
     }
 
     private inner class LyricRow : androidx.appcompat.widget.AppCompatTextView(context) {
