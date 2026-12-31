@@ -116,8 +116,10 @@ internal class LibrarySongActions(
         metadataJob = null
     }
 
-    fun queue(track: Track, next: Boolean) {
-        if (!onQueue(track, next)) message(R.string.song_action_queue_error)
+    fun queue(track: Track, next: Boolean): Boolean {
+        val queued = onQueue(track, next)
+        if (!queued) message(R.string.song_action_queue_error)
+        return queued
     }
 
     fun showPlaylists(track: Track) {

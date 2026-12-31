@@ -10,6 +10,7 @@
     <string name="song_action_duplicate">Already in this playlist</string>
     <string name="song_action_error">Could not add to the playlist</string>
     <string name="song_action_queue_error">Queue is unavailable</string>
+    <string name="song_swipe_queued">Added to queue</string>
     <string name="song_info_title">Title</string>
     <string name="song_info_artist">Artist</string>
     <string name="song_info_album">Album</string>

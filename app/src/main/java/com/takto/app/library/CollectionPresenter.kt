@@ -570,7 +570,9 @@ internal class CollectionPresenter(
         }
         ui.trackList.onSwipeQueue = { position ->
             visibleTracks.getOrNull(position)?.let { track ->
-                songActions.queue(track, next = false)
+                if (songActions.queue(track, next = false)) {
+                    Toast.makeText(context, R.string.song_swipe_queued, Toast.LENGTH_SHORT).show()
+                }
             }
         }
         ui.trackList.onSwipeLike = { position ->
