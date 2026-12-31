@@ -1,17 +1,17 @@
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:id="@android:id/background">
         <shape>
-            <size android:height="6dp" />
+            <size android:height="8dp" />
             <solid android:color="@color/takto_portrait_track" />
-            <corners android:radius="3dp" />
+            <corners android:radius="4dp" />
         </shape>
     </item>
     <item android:id="@android:id/progress">
         <scale android:scaleWidth="100%">
             <shape>
-                <size android:height="6dp" />
+                <size android:height="8dp" />
                 <solid android:color="@color/takto_portrait_primary" />
-                <corners android:radius="3dp" />
+                <corners android:radius="4dp" />
             </shape>
         </scale>
     </item>

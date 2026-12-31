@@ -7,12 +7,6 @@
             </shape>
         </inset>
     </item>
-    <item android:state_pressed="true">
-        <shape android:shape="oval">
-            <size android:width="12dp" android:height="12dp" />
-            <solid android:color="@color/takto_portrait_primary" />
-        </shape>
-    </item>
     <item>
         <inset android:inset="2dp">
             <shape android:shape="oval">
