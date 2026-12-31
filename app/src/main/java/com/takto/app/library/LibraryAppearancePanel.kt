@@ -506,7 +506,7 @@ internal class LibraryAppearancePanel(
                 LibraryBackgroundStyle.DOMINANT_COLOR -> GradientDrawable().apply { setColor(0xff344957.toInt()) }
                 LibraryBackgroundStyle.GRADIENT -> GradientDrawable(
                     GradientDrawable.Orientation.TL_BR,
-                    intArrayOf(0xff41586b.toInt(), 0xffb5a484.toInt(), carbon),
+                    intArrayOf(0xff41586b.toInt(), 0xffb5a484.toInt()),
                 )
             }
         }

@@ -86,6 +86,8 @@ internal class PortraitPlayer(
     private var backgroundStyle = LibraryBackgroundStyle.CARBON
     private var gradientColor = carbon
     private var gradientTarget = carbon
+    private var gradientEnd = carbon
+    private var gradientEndTarget = carbon
     private var gradientAnimation: ValueAnimator? = null
     private var popup: PopupWindow? = null
     private var detailsJob: Job? = null
@@ -709,19 +711,32 @@ internal class PortraitPlayer(
             LibraryBackgroundStyle.DOMINANT_COLOR -> palette?.dominant
             else -> palette?.strong
         }
-        val target = if (hue == null) carbon else {
-            val scale = minOf(1f, 110f / maxOf(1, Color.red(hue), Color.green(hue), Color.blue(hue)))
-            val subdued = Color.rgb((Color.red(hue) * scale).roundToInt(), (Color.green(hue) * scale).roundToInt(),
-                (Color.blue(hue) * scale).roundToInt())
-            ColorUtils.blendARGB(carbon, subdued, background.intensity / 100f)
+        fun shade(color: Int?, strength: Float): Int {
+            if (color == null) return carbon
+            val scale = minOf(1f, 110f / maxOf(1, Color.red(color), Color.green(color), Color.blue(color)))
+            val subdued = Color.rgb((Color.red(color) * scale).roundToInt(), (Color.green(color) * scale).roundToInt(),
+                (Color.blue(color) * scale).roundToInt())
+            return ColorUtils.blendARGB(carbon, subdued, strength)
         }
-        if (!force && gradientTarget == target) return
+        val intensity = background.intensity / 100f
+        val target = shade(hue, intensity)
+        val endTarget = when (backgroundStyle) {
+            LibraryBackgroundStyle.GRADIENT -> shade(palette?.secondary, intensity * .8f)
+            LibraryBackgroundStyle.DOMINANT_COLOR -> target
+            LibraryBackgroundStyle.CARBON -> carbon
+        }
+        if (!force && gradientTarget == target && gradientEndTarget == endTarget) return
         gradientTarget = target
+        gradientEndTarget = endTarget
         gradientAnimation?.cancel()
-        gradientAnimation = ValueAnimator.ofArgb(gradientColor, target).apply {
+        val startColor = gradientColor
+        val startEnd = gradientEnd
+        gradientAnimation = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = 300
             addUpdateListener {
-                gradientColor = it.animatedValue as Int
+                val fraction = it.animatedValue as Float
+                gradientColor = ColorUtils.blendARGB(startColor, target, fraction)
+                gradientEnd = ColorUtils.blendARGB(startEnd, endTarget, fraction)
                 drawBackground()
             }
             start()
@@ -729,8 +744,7 @@ internal class PortraitPlayer(
     }
 
     private fun drawBackground() {
-        val solid = backgroundStyle == LibraryBackgroundStyle.DOMINANT_COLOR
-        gradient.colors = intArrayOf(gradientColor, if (solid) gradientColor else carbon)
+        gradient.colors = intArrayOf(gradientColor, gradientEnd)
         backdrop.invalidateSelf()
     }
 
@@ -741,6 +755,7 @@ internal class PortraitPlayer(
         panels.dismiss()
         gradientAnimation?.cancel()
         gradientColor = gradientTarget
+        gradientEnd = gradientEndTarget
         drawBackground()
     }
 

@@ -12,7 +12,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
-internal data class ArtworkPalette(val dominant: Int, val strong: Int, val muted: Int)
+internal data class ArtworkPalette(val dominant: Int, val strong: Int, val muted: Int, val secondary: Int = muted)
 
 /** Stores colors only. The artwork loader remains the sole owner of decoded covers. */
 internal class ArtworkPaletteCache {
@@ -70,8 +70,17 @@ internal class ArtworkPaletteCache {
         val dominant = candidates.maxByOrNull { it.count } ?: return null
         val strong = candidates.maxBy { it.count * (24 + it.chroma) }
         val muted = candidates.filter { it.chroma in 16..80 }.maxByOrNull { it.count }
-        return ArtworkPalette(dominant.color, strong.color, muted?.color ?: strong.mutedColor)
+        // Gradient end: the most common clearly different, non-dark color; otherwise stay with strong.
+        val secondary = candidates.filter { it.maximum >= 64 && distance(it.color, strong.color) >= 64 }
+            .maxByOrNull { it.count } ?: strong
+        return ArtworkPalette(dominant.color, strong.color, muted?.color ?: strong.mutedColor, secondary.color)
     }
+
+    private fun distance(first: Int, second: Int) = maxOf(
+        kotlin.math.abs(Color.red(first) - Color.red(second)),
+        kotlin.math.abs(Color.green(first) - Color.green(second)),
+        kotlin.math.abs(Color.blue(first) - Color.blue(second)),
+    )
 
     private class Swatch {
         var count = 0

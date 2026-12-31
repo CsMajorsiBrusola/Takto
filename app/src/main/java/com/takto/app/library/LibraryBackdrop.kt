@@ -90,7 +90,7 @@ internal class LibraryBackdrop(private val context: Context) : Drawable() {
         return when (surface.style) {
             LibraryBackgroundStyle.GRADIENT -> LinearGradient(bounds.left.toFloat(), bounds.top.toFloat(),
                 bounds.right.toFloat(), bounds.bottom.toFloat(),
-                intArrayOf(surface.first, surface.second, carbonColor), floatArrayOf(0f, .48f, .86f),
+                surface.first, surface.second,
                 Shader.TileMode.CLAMP)
             else -> null
         }
@@ -123,7 +123,7 @@ internal class LibraryBackdrop(private val context: Context) : Drawable() {
             LibraryBackgroundStyle.DOMINANT_COLOR -> Surface(appearance.style,
                 tint(palette.dominant, intensity), carbonColor)
             LibraryBackgroundStyle.GRADIENT -> Surface(appearance.style,
-                tint(palette.strong, intensity), tint(palette.muted, intensity * .72f))
+                tint(palette.strong, intensity), tint(palette.secondary, intensity * .8f))
         }
     }
 
