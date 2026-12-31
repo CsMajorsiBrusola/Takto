@@ -21,6 +21,7 @@ import androidx.core.view.isVisible
 import androidx.media3.common.Player
 import com.takto.app.library.ArtworkPaletteCache
 import com.takto.app.library.ArtworkImage
+import com.takto.app.library.TrackPlayingIndicator
 import com.takto.app.playback.LocalArtwork
 import com.takto.app.playback.PlaybackConnection
 import kotlinx.coroutines.CoroutineScope
@@ -212,6 +213,13 @@ internal class NowPlayingQueue(
         private val name = sheet.label(size = 15f, color = if (playing) sheet.champagne else sheet.ivory)
         private val artist = sheet.label(size = 12f, color = sheet.secondary)
         private val play = sheet.icon(R.drawable.immersive_play, R.string.play, playback::togglePlayback)
+        private val bars = TrackPlayingIndicator(context)
+        // The bars replace the play arrow; tapping them still plays or pauses.
+        private val playSlot = FrameLayout(context).apply {
+            if (!playing) return@apply
+            addView(play, LayoutParams(-1, -1))
+            addView(bars, LayoutParams(dp(18), dp(18), Gravity.CENTER))
+        }
         private val handle = sheet.icon(R.drawable.now_queue_handle, R.string.now_reorder) {}
         private val remove = sheet.icon(R.drawable.now_remove_entry, R.string.now_remove) {}
         private val swipeBounds = Rect()
@@ -250,7 +258,7 @@ internal class NowPlayingQueue(
                     addView(label, LinearLayout.LayoutParams(-1, -2))
                 }
             }, LinearLayout.LayoutParams(0, -2, 1f))
-            if (playing) addView(play, LinearLayout.LayoutParams(dp(48), dp(48)))
+            if (playing) addView(playSlot, LinearLayout.LayoutParams(dp(48), dp(48)))
             else addView(handle, LinearLayout.LayoutParams(dp(48), dp(48)))
         }
         init {
@@ -259,14 +267,10 @@ internal class NowPlayingQueue(
         }
 
         fun renderPlay(active: Boolean, enabled: Boolean) {
+            play.setImageDrawable(null)
             play.isEnabled = enabled
-            val icon = if (active) R.drawable.immersive_pause else R.drawable.immersive_play
-            if (play.tag != icon) {
-                play.setImageResource(icon)
-                play.tag = icon
-            }
+            bars.moving = active
             play.contentDescription = context.getText(if (active) R.string.pause else R.string.play)
-            play.imageTintList = ColorStateList.valueOf(sheet.champagne)
         }
 
         fun bind(entry: PlaybackConnection.QueueEntry, bound: PlaybackConnection.QueueSnapshot) {

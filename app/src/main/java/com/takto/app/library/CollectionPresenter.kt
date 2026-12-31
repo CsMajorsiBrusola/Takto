@@ -1324,7 +1324,8 @@ internal class CollectionPresenter(
             }
             row.duration.text = if (showDuration) track.durationMs?.takeIf { it > 0 }
                 ?.let { DateUtils.formatElapsedTime(it / 1000) }.orEmpty() else ""
-            row.title.setOnClickListener {
+            row.root.isFocusable = false
+            row.root.setOnClickListener {
                 val displayedPosition = if (visibleTracks.getOrNull(position)?.uri == track.uri) position
                     else visibleTracks.indexOfFirst { it.uri == track.uri }
                 if (displayedPosition >= 0) {
