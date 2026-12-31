@@ -14,11 +14,15 @@
     <FrameLayout
         android:id="@+id/browse"
         android:layout_width="match_parent"
-        android:layout_height="match_parent">
+        android:layout_height="match_parent"
+        android:clipChildren="false"
+        android:clipToPadding="false">
 
         <com.takto.app.library.BrowseEdgeColumn
             android:layout_width="match_parent"
             android:layout_height="match_parent"
+            android:clipChildren="false"
+            android:clipToPadding="false"
             android:orientation="vertical">
 
         <com.takto.app.library.LibraryHeader
@@ -139,48 +143,53 @@
                 style="@style/CollectionButton" />
         </LinearLayout>
 
-        <com.takto.app.library.LibraryCoverGroup
-            android:id="@+id/cover_group"
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1"
-            android:orientation="vertical">
-            <com.takto.app.library.CassetteFlow
-                android:id="@+id/flow"
+            <com.takto.app.library.LibraryCoverGroup
+                android:id="@+id/cover_group"
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
                 android:layout_weight="1"
-                android:focusable="true"
-                android:clickable="true" />
-            <LinearLayout
-                android:id="@+id/info"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="12dp" android:layout_marginEnd="12dp"
-                android:gravity="center">
+                android:clipChildren="false"
+                android:clipToPadding="false"
+                android:orientation="vertical">
+                <com.takto.app.library.CassetteFlow
+                    android:id="@+id/flow"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:clickable="true"
+                    android:focusable="true" />
                 <LinearLayout
-                    android:id="@+id/open_album"
+                    android:id="@+id/info"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:gravity="center_vertical"
-                    android:minHeight="48dp">
-                    <com.takto.app.ui.MetadataTextView
-                        android:id="@+id/title"
-                        style="@style/LibraryAlbumTitle"
+                    android:layout_marginStart="12dp"
+                    android:layout_marginEnd="12dp"
+                    android:background="@android:color/transparent"
+                    android:gravity="center"
+                    android:translationZ="2dp">
+                    <LinearLayout
+                        android:id="@+id/open_album"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:gravity="center"
-                        android:textStyle="bold" />
-                    <com.takto.app.ui.MetadataTextView
-                        android:id="@+id/artist"
-                        style="@style/LibraryAlbumArtist"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:gravity="center" />
+                        android:gravity="center_vertical"
+                        android:minHeight="48dp"
+                        android:orientation="vertical">
+                        <com.takto.app.ui.MetadataTextView
+                            android:id="@+id/title"
+                            style="@style/LibraryAlbumTitle"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center"
+                            android:textStyle="bold" />
+                        <com.takto.app.ui.MetadataTextView
+                            android:id="@+id/artist"
+                            style="@style/LibraryAlbumArtist"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center" />
+                    </LinearLayout>
                 </LinearLayout>
-            </LinearLayout>
-        </com.takto.app.library.LibraryCoverGroup>
+            </com.takto.app.library.LibraryCoverGroup>
 
         </com.takto.app.library.BrowseEdgeColumn>
 

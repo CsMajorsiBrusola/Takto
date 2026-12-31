@@ -4,7 +4,6 @@ import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.util.Log
 import android.os.Bundle
-import android.graphics.drawable.ColorDrawable
 import android.text.format.DateUtils
 import android.view.LayoutInflater
 import android.view.MotionEvent
@@ -52,6 +51,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Calendar
 import java.util.TimeZone
+import androidx.core.graphics.drawable.toDrawable
+import kotlin.time.Duration.Companion.milliseconds
+import androidx.core.content.edit
 
 private const val RECENTLY_ADDED_KEY = "home_recently_added"
 
@@ -78,7 +80,7 @@ internal class CollectionPresenter(
     } ?: LibraryViewMode.FLOW
     private var browseList: LibraryBrowseList? = null
     private var menuOpen = false
-    private lateinit var viewMenu: LibraryViewMenu
+    private var viewMenu: LibraryViewMenu
     private var source: List<Album>? = null
     private var focusKey = saved?.getString("collection.focus")
     private var detailKey = saved?.getString("collection.album")
@@ -233,10 +235,12 @@ internal class CollectionPresenter(
     }
     private val preferredName = PreferredName(context)
     private val homeBackdrop = LibraryBackdrop(context)
-    private val appBackdrop = ColorDrawable(AppThemeSettings.surfaceColor(context)).also { ui.root.background = it }
+    private val appBackdrop = AppThemeSettings.surfaceColor(context).toDrawable()
+        .also { ui.root.background = it }
     private val appSurfaceColor = AppThemeSettings.surfaceColor(context)
     private var statusInset = 0
-    private val home = HomePage(context, artwork, scope, playback, showPlayer,
+    private val home = HomePage(
+        context, artwork, scope, playback, showPlayer,
         { navigate(Destination.LIBRARY) }, ::openHomeCollection,
         playAdded = { tracks, index -> playTracks(tracks, index, false, RECENTLY_ADDED_KEY) },
         onAddedActions = ::showSongMenu,
@@ -412,7 +416,7 @@ internal class CollectionPresenter(
                 while (isActive) {
                     val now = System.currentTimeMillis()
                     clock.value = now
-                    delay(60_000 - Math.floorMod(now, 60_000L))
+                    delay((60_000 - Math.floorMod(now, 60_000L)).milliseconds)
                 }
             }
             launch {
@@ -718,7 +722,7 @@ internal class CollectionPresenter(
         if (next == viewMode) return
         browseList?.focusedKey?.let { focusKey = it }
         viewMode = next
-        viewPreferences.edit().putString("mode", next.name).apply()
+        viewPreferences.edit {putString("mode", next.name)}
         removeBrowseList()
         source?.let { submitBrowseItems(it, focusKey) }
         val content = browseList ?: ui.flow
@@ -838,7 +842,9 @@ internal class CollectionPresenter(
     }
 
     private fun syncBack() {
-        ui.root.clipChildren = destination != Destination.SETTINGS && !homeSlot.isVisible && !ui.detail.isVisible
+        ui.root.clipChildren = destination != Destination.SETTINGS &&
+                destination != Destination.LIBRARY &&
+                !homeSlot.isVisible && !ui.detail.isVisible
         syncScrollingStage()
         syncRefreshButton(model.state.value.isLoading)
         onBrowseSearchVisibilityChanged(

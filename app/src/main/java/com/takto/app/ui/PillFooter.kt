@@ -14,7 +14,7 @@ import kotlin.math.roundToInt
 internal fun usesWideTrackLayout(width: Int, resources: Resources): Boolean {
     val density = resources.displayMetrics.density
     return width >= (600 * density).roundToInt() || (width >= (450 * density).roundToInt() &&
-        resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE)
+            resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE)
 }
 
 /** Places the pills and album caption within the library's inset-adjusted bounds. */
@@ -34,6 +34,8 @@ class PillFooter(context: Context, attrs: AttributeSet) : LinearLayout(context, 
     init {
         orientation = if (split) HORIZONTAL else VERTICAL
         gravity = if (split) Gravity.CENTER_VERTICAL else Gravity.CENTER_HORIZONTAL
+        clipChildren = false
+        clipToPadding = false
     }
 
     fun attachCaption(caption: View) {
@@ -75,7 +77,7 @@ class PillFooter(context: Context, attrs: AttributeSet) : LinearLayout(context, 
         val contentWidth = (width - paddingLeft - paddingRight).coerceAtLeast(0)
         // Keep inline picker and landscape measurements independent of the stacked portrait margins.
         val navigationWidth = if (inline) minOf(pillWidth, landscapePillWidth(contentWidth))
-            else (width - 2 * portraitMargin).coerceAtLeast(0)
+        else (width - 2 * portraitMargin).coerceAtLeast(0)
         val separation = if (expanded) minOf(trackGap, contentWidth - navigationWidth) else 0
         val mini = getChildAt(0)
         val navigation = getChildAt(childCount - 1)

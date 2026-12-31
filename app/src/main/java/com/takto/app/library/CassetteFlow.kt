@@ -3,9 +3,9 @@ package com.takto.app.library
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.*
+import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.*
-import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.withSave
 import androidx.lifecycle.findViewTreeLifecycleOwner
@@ -30,6 +30,35 @@ internal class CassetteFlow(context: Context, attrs: AttributeSet?) : View(conte
         setBounds(230, 230, 770, 770)
     }
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val reflectionBitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val reflectionMaskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
+        shader = LinearGradient(
+            0f, 0f, 0f, 820f,
+            intArrayOf(
+                Color.argb(175, 255, 255, 255),
+                Color.argb(72, 255, 255, 255),
+                Color.TRANSPARENT,
+            ),
+            floatArrayOf(0f, 0.52f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+    }
+    private val landscapeReflectionMaskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
+        shader = LinearGradient(
+            0f, 0f, 0f, 240f,
+            intArrayOf(
+                Color.argb(180, 255, 255, 255),
+                Color.argb(55, 255, 255, 255),
+                Color.TRANSPARENT,
+            ),
+            floatArrayOf(0f, 0.45f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+    }
+    private val reflectionLayerRect = RectF(0f, 0f, 1000f, 860f)
+    private val landscapeReflectionLayerRect = RectF(0f, 0f, 1000f, 260f)
     private val rect = RectF()
     private val motion = CoverFlowMotion()
     private val animation = Runnable {
@@ -44,6 +73,7 @@ internal class CassetteFlow(context: Context, attrs: AttributeSet?) : View(conte
     private val bounds = Array(7) { RectF() }
     private val order = IntArray(7)
     private val window = ArtworkWindow()
+
     private class Slot {
         var index = -1
         var nextTrack = 0
@@ -63,6 +93,7 @@ internal class CassetteFlow(context: Context, attrs: AttributeSet?) : View(conte
             reveal.reset()
         }
     }
+
     private val slots = Array(window.order.size) { Slot() }
     private var scheduling = false
     private val unknownAlbum = context.getString(R.string.unknown_album)
@@ -230,10 +261,11 @@ internal class CassetteFlow(context: Context, attrs: AttributeSet?) : View(conte
         val width = measuredWidth
         val caseWidth = portraitCaseWidth(width, availableHeight, density)
         portraitWidth = caseWidth
-        // The case frame occupies 1.21 times its width. Include its perspective shadow.
-        val caseHeight = ceil(caseWidth * 1.26f).toInt().coerceAtMost(availableHeight)
-        measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
-            MeasureSpec.makeMeasureSpec(caseHeight, MeasureSpec.EXACTLY))
+        val caseHeight = ceil(caseWidth * 1.48f).toInt().coerceAtMost(availableHeight)
+        measure(
+            MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
+            MeasureSpec.makeMeasureSpec(caseHeight, MeasureSpec.EXACTLY),
+        )
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
@@ -243,8 +275,6 @@ internal class CassetteFlow(context: Context, attrs: AttributeSet?) : View(conte
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) = resizeProjection(w, h)
 
     private fun resizeProjection(w: Int, h: Int) {
-        // Title wrapping can change height mid-swipe without changing texture size.
-        // Never interrupt the gesture or discard covers for that layout pass.
         val oldBucket = artwork?.bucket(pixels)
         projection.resize(w, h, density, landscape, portraitWidth)
         if (oldBucket != artwork?.bucket(pixels)) clearArtwork()
@@ -301,7 +331,6 @@ internal class CassetteFlow(context: Context, attrs: AttributeSet?) : View(conte
             }
         }
         publishNearbyArtwork()
-        // Reassign a lookahead lane if a fast swipe puts a new, unloaded cassette in focus.
         val center = slots[focused % slots.size]
         if (!albums[focused].creation && !albums[focused].liked && center.result == null &&
             center.job == null && slots.count { it.job != null } == 2) {
@@ -317,7 +346,6 @@ internal class CassetteFlow(context: Context, attrs: AttributeSet?) : View(conte
         val scope = findViewTreeLifecycleOwner()?.lifecycleScope ?: return
         scheduling = true
         try {
-            // Keep the backlog in ArtworkWindow so visible requests always precede lookahead.
             while (slots.count { it.job != null } < 2) {
                 val slot = nextPending() ?: break
                 val i = slot.index
@@ -372,7 +400,6 @@ internal class CassetteFlow(context: Context, attrs: AttributeSet?) : View(conte
             onArtworkFocusChanged(artworkFocusKey)
         }
         val slot = if (album == null) null else slots[focused % slots.size].takeIf { it.index == focused }
-        // Keep the displayed colors while the newly focused cover is still loading.
         if (album != null && !album.creation && !album.liked && slot?.result == null) return
         val key = slot?.artworkKey
         if (hasPublishedArtwork && key == publishedArtworkKey) return
@@ -433,14 +460,61 @@ internal class CassetteFlow(context: Context, attrs: AttributeSet?) : View(conte
                 translate(width / 2f, centerY)
                 concat(transform)
                 translate(-500f, -588f)
-                if (opacity < 1f) {
-                    saveLayerAlpha(-20f, -20f, 1020f, 1196f, (opacity * 255).roundToInt())
+                canvas.withSave {
+                    if (opacity < 1f) {
+                        saveLayerAlpha(-20f, -20f, 1020f, 1190f, (opacity * 255).roundToInt())
+                    }
+                    drawCase(this, index)
                 }
-                drawCase(this, index)
+                if (!overlayDrawing) {
+                    val distanceFade = (1f - abs(delta) * 0.14f).coerceIn(0.25f, 1f)
+                    drawCaseReflection(this, index, opacity * distanceFade)
+                }
             }
         }
         if (slots.none { it.index >= 0 && abs(it.index - focused) <= 3 &&
-            (trackProgress < 1f || it.index == focused) && it.reveal.animating }) ArtworkPulse.stop(this)
+                    (trackProgress < 1f || it.index == focused) && it.reveal.animating }) ArtworkPulse.stop(this)
+    }
+
+    private fun drawCaseReflection(canvas: Canvas, index: Int, alphaScale: Float) {
+        if (alphaScale <= 0.02f) return
+        val album = albums.getOrNull(index) ?: return
+        if (album.creation || album.liked) return
+        val slot = slots[index % slots.size]
+        if (slot.index != index || !active) return
+        val cover = slot.result?.bitmap ?: return
+
+        val revealAlpha = slot.reveal.opacity(this@CassetteFlow) / 255f
+        val effectiveAlpha = (revealAlpha * alphaScale * 0.42f).coerceIn(0f, 0.45f)
+        if (effectiveAlpha <= 0.01f) return
+
+        val scaleY = if (landscape) -0.58f else -0.68f
+        val layerBottom = if (landscape) 1860f else 2032f
+        val maskRect = if (landscape) landscapeReflectionLayerRect else reflectionLayerRect
+        val maskPaint = if (landscape) landscapeReflectionMaskPaint else reflectionMaskPaint
+
+        val layerId = canvas.saveLayer(0f, 1172f, 1000f, layerBottom, null)
+        try {
+            canvas.withSave {
+                translate(0f, 1172f)
+                scale(1f, scaleY)
+                translate(0f, -1176f)
+                clipRect(30f, 30f, 970f, 1176f)
+
+                val fit = 940f / max(cover.width, cover.height)
+                val halfW = cover.width * fit / 2f
+                val halfH = cover.height * fit / 2f
+                rect.set(500f - halfW, 500f - halfH, 500f + halfW, 500f + halfH)
+                reflectionBitmapPaint.alpha = (effectiveAlpha * 255f).roundToInt().coerceIn(0, 255)
+                canvas.drawBitmap(cover, null, rect, reflectionBitmapPaint)
+            }
+            canvas.withSave {
+                translate(0f, 1172f)
+                canvas.drawRect(maskRect, maskPaint)
+            }
+        } finally {
+            canvas.restoreToCount(layerId)
+        }
     }
 
     private fun drawCase(canvas: Canvas, index: Int) = with(canvas) {
@@ -469,13 +543,13 @@ internal class CassetteFlow(context: Context, attrs: AttributeSet?) : View(conte
         }
         val cover = result?.bitmap
         if (cover != null) {
-            val fit = 940f/max(cover.width,cover.height)
-            val halfW = cover.width*fit/2
-            val halfH = cover.height*fit/2
-            rect.set(500-halfW,500-halfH,500+halfW,500+halfH)
+            val fit = 940f / max(cover.width, cover.height)
+            val halfW = cover.width * fit / 2
+            val halfH = cover.height * fit / 2
+            rect.set(500 - halfW, 500 - halfH, 500 + halfW, 500 + halfH)
             paint.color = ivory
             paint.alpha = opacity
-            drawBitmap(cover,null,rect,paint)
+            drawBitmap(cover, null, rect, paint)
         } else if (result != null) {
             label(canvas, album.title ?: unknownAlbum, 480f, 83f, ivory)
             label(canvas, album.artist ?: if (album.compilation) variousArtists else unknownArtist, 580f, 48f, gold)
@@ -488,8 +562,8 @@ internal class CassetteFlow(context: Context, attrs: AttributeSet?) : View(conte
         paint.textSize = font
         paint.textSize = max(32f, font * min(1f, 855f / paint.measureText(text)))
         canvas.withSave {
-            clipRect(45f,300f,955f,700f)
-            drawText(text,500f,y,paint)
+            clipRect(45f, 300f, 955f, 700f)
+            drawText(text, 500f, y, paint)
         }
     }
 
@@ -544,5 +618,4 @@ internal class CassetteFlow(context: Context, attrs: AttributeSet?) : View(conte
         selected?.let(onOpen)
         return true
     }
-
 }

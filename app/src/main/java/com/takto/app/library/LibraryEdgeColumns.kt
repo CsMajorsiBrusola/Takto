@@ -24,6 +24,7 @@ internal abstract class EdgeColumn(context: Context, attrs: AttributeSet) : Line
 
     override fun onFinishInflate() {
         super.onFinishInflate()
+        clipChildren = false
         clipToPadding = false
         header.translationZ = 2f
         scrim.translationZ = 1f
