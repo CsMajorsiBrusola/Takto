@@ -3,7 +3,7 @@ package com.takto.app.library
 import android.content.Context
 import androidx.core.content.edit
 
-internal enum class LibraryBackgroundStyle { CARBON, DOMINANT_COLOR, GRADIENT, AMBIENT_GLOW }
+internal enum class LibraryBackgroundStyle { CARBON, DOMINANT_COLOR, GRADIENT }
 
 internal data class LibraryAppearance(
     val style: LibraryBackgroundStyle = LibraryBackgroundStyle.CARBON,

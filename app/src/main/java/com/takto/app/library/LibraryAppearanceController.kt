@@ -1,9 +1,6 @@
 package com.takto.app.library
 
 import android.graphics.Bitmap
-import android.graphics.Rect
-import android.view.View
-import android.view.ViewTreeObserver
 import androidx.appcompat.content.res.AppCompatResources
 import androidx.core.graphics.drawable.toBitmap
 import com.takto.app.R
@@ -29,7 +26,6 @@ internal class LibraryAppearanceController(
     private var appearance = model.appearancePreferences.load()
     private var visible = false
     private var browsing = false
-    private var trackAnchor: View? = null
     private var settings = false
     private var focusedCollection: String? = null
     private var awaitingArtwork = false
@@ -38,24 +34,9 @@ internal class LibraryAppearanceController(
     private var requestKey: String? = null
     private var extraction: Job? = null
     private val warming = mutableMapOf<String, Job>()
-    private val flowBounds = Rect()
-    private val layout = ViewTreeObserver.OnGlobalLayoutListener {
-        val anchor = trackAnchor?.takeIf { it.isShown } ?: ui.flow
-        if (browsing && anchor.isShown && anchor.width > 0 && anchor.height > 0) {
-            flowBounds.set(0, 0, anchor.width, anchor.height)
-            ui.root.offsetDescendantRectToMyCoords(anchor, flowBounds)
-            deckBackdrop.anchor(flowBounds.exactCenterX(), flowBounds.exactCenterY())
-        }
-    }
-
-    init {
-        ui.root.viewTreeObserver.addOnGlobalLayoutListener(layout)
-    }
-
-    fun show(active: Boolean, browse: Boolean, settings: Boolean, trackAnchor: View? = null) {
+    fun show(active: Boolean, browse: Boolean, settings: Boolean) {
         visible = active
         browsing = browse
-        this.trackAnchor = trackAnchor
         this.settings = settings
         render()
     }
@@ -144,7 +125,6 @@ internal class LibraryAppearanceController(
     fun dispose() {
         cancelExtraction()
         nearbyArtwork(emptyList())
-        ui.root.viewTreeObserver.removeOnGlobalLayoutListener(layout)
         deckBackdrop.finishTransition()
     }
 }

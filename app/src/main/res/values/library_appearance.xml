@@ -2,7 +2,6 @@
     <string name="library_appearance_carbon">Carbon</string>
     <string name="library_appearance_dominant">Dominant Color</string>
     <string name="library_appearance_gradient">Gradient</string>
-    <string name="library_appearance_glow">Ambient Glow</string>
     <string name="library_appearance_intensity">Background intensity</string>
     <string name="library_appearance_intensity_value">%1$d%%</string>
     <string name="library_appearance_reset">Restore defaults</string>

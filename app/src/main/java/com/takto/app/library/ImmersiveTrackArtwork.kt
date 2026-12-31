@@ -174,7 +174,7 @@ internal class ImmersiveTrackArtwork(context: Context, attrs: AttributeSet) : Vi
         val hue = when (appearance.style) {
             LibraryBackgroundStyle.CARBON -> null
             LibraryBackgroundStyle.DOMINANT_COLOR -> palette?.dominant
-            LibraryBackgroundStyle.GRADIENT, LibraryBackgroundStyle.AMBIENT_GLOW -> palette?.muted
+            LibraryBackgroundStyle.GRADIENT -> palette?.muted
         } ?: return carbon
         val maximum = maxOf(1, Color.red(hue), Color.green(hue), Color.blue(hue))
         val cap = minOf(1f, 85f / maximum)

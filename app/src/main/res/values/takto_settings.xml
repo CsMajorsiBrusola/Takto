@@ -128,7 +128,6 @@
     <item name="background_carbon" type="id" />
     <item name="background_dominant" type="id" />
     <item name="background_gradient" type="id" />
-    <item name="background_glow" type="id" />
     <item name="background_intensity" type="id" />
     <item name="restore_appearance" type="id" />
     <item name="appearance_theme_light" type="id" />

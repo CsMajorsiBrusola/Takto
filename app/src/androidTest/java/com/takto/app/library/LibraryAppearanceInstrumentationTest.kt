@@ -70,7 +70,6 @@ class LibraryAppearanceInstrumentationTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val backdrop = LibraryBackdrop(context)
         backdrop.setBounds(0, 0, 120, 120)
-        backdrop.anchor(35f, 75f)
         val pixels = Bitmap.createBitmap(120, 120, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(pixels)
         val palette = ArtworkPalette(Color.RED, Color.BLUE, Color.GRAY)
@@ -96,9 +95,6 @@ class LibraryAppearanceInstrumentationTest {
         backdrop.show(LibraryAppearance(LibraryBackgroundStyle.GRADIENT, 60), palette, animate = false)
         backdrop.draw(canvas)
         assertTrue(Color.blue(pixels.getPixel(0, 0)) > Color.blue(pixels.getPixel(119, 119)))
-        backdrop.show(LibraryAppearance(LibraryBackgroundStyle.AMBIENT_GLOW, 60), palette, animate = false)
-        backdrop.draw(canvas)
-        assertTrue(Color.blue(pixels.getPixel(35, 75)) > Color.blue(pixels.getPixel(119, 119)))
         pixels.recycle()
     }
 

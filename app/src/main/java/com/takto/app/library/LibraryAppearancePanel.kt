@@ -46,7 +46,6 @@ internal class LibraryAppearancePanel(
         R.id.background_carbon to LibraryBackgroundStyle.CARBON,
         R.id.background_dominant to LibraryBackgroundStyle.DOMINANT_COLOR,
         R.id.background_gradient to LibraryBackgroundStyle.GRADIENT,
-        R.id.background_glow to LibraryBackgroundStyle.AMBIENT_GLOW,
     )
     private val themeCards = linkedMapOf<AppTheme, Card>()
     private val playerCards = linkedMapOf<Boolean, Card>()
@@ -162,7 +161,6 @@ internal class LibraryAppearancePanel(
                 LibraryBackgroundStyle.CARBON -> R.string.library_appearance_carbon
                 LibraryBackgroundStyle.DOMINANT_COLOR -> R.string.library_appearance_dominant
                 LibraryBackgroundStyle.GRADIENT -> R.string.library_appearance_gradient
-                LibraryBackgroundStyle.AMBIENT_GLOW -> R.string.library_appearance_glow
             }
             val card = selectorCard(title, BackgroundPreview(context, style), id)
             backgroundCards[style] = card
@@ -514,12 +512,6 @@ internal class LibraryAppearancePanel(
                     GradientDrawable.Orientation.TL_BR,
                     intArrayOf(0xff41586b.toInt(), 0xffb5a484.toInt(), carbon),
                 )
-                LibraryBackgroundStyle.AMBIENT_GLOW -> GradientDrawable().apply {
-                    gradientType = GradientDrawable.RADIAL_GRADIENT
-                    gradientRadius = dp(48).toFloat()
-                    colors = intArrayOf(0xffb5a484.toInt(), 0xff41586b.toInt(), carbon)
-                    setGradientCenter(.5f, .5f)
-                }
             }
         }
 

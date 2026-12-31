@@ -8,7 +8,6 @@ import android.graphics.ColorFilter
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.PixelFormat
-import android.graphics.RadialGradient
 import android.graphics.Rect
 import android.graphics.Shader
 import android.graphics.drawable.Drawable
@@ -30,13 +29,10 @@ internal class LibraryBackdrop(private val context: Context) : Drawable() {
     private var targetShader: Shader? = null
     private var progress = 1f
     private var animator: ValueAnimator? = null
-    private var centerX: Float? = null
-    private var centerY: Float? = null
 
     val topTint: Int
         get() = when (target.style) {
             LibraryBackgroundStyle.GRADIENT -> ColorUtils.blendARGB(target.first, target.second, .35f)
-            LibraryBackgroundStyle.AMBIENT_GLOW -> carbonColor
             else -> target.first
         }
 
@@ -72,14 +68,6 @@ internal class LibraryBackdrop(private val context: Context) : Drawable() {
         }
     }
 
-    fun anchor(x: Float, y: Float) {
-        if (centerX == x && centerY == y) return
-        centerX = x
-        centerY = y
-        if (target.style == LibraryBackgroundStyle.AMBIENT_GLOW ||
-            source.style == LibraryBackgroundStyle.AMBIENT_GLOW) updateShaders()
-    }
-
     fun finishTransition() {
         animator?.cancel()
         animator = null
@@ -99,16 +87,10 @@ internal class LibraryBackdrop(private val context: Context) : Drawable() {
 
     private fun shader(surface: Surface): Shader? {
         if (bounds.isEmpty) return null
-        val x = bounds.exactCenterX()
-        val y = bounds.exactCenterY()
         return when (surface.style) {
             LibraryBackgroundStyle.GRADIENT -> LinearGradient(bounds.left.toFloat(), bounds.top.toFloat(),
                 bounds.right.toFloat(), bounds.bottom.toFloat(),
                 intArrayOf(surface.first, surface.second, carbonColor), floatArrayOf(0f, .48f, .86f),
-                Shader.TileMode.CLAMP)
-            LibraryBackgroundStyle.AMBIENT_GLOW -> RadialGradient(centerX ?: x, centerY ?: y,
-                minOf(bounds.width(), bounds.height()) * .58f,
-                intArrayOf(surface.first, surface.second, carbonColor), floatArrayOf(0f, .48f, 1f),
                 Shader.TileMode.CLAMP)
             else -> null
         }
@@ -142,8 +124,6 @@ internal class LibraryBackdrop(private val context: Context) : Drawable() {
                 tint(palette.dominant, intensity), carbonColor)
             LibraryBackgroundStyle.GRADIENT -> Surface(appearance.style,
                 tint(palette.strong, intensity), tint(palette.muted, intensity * .72f))
-            LibraryBackgroundStyle.AMBIENT_GLOW -> Surface(appearance.style,
-                tint(palette.strong, intensity), tint(palette.muted, intensity * .46f))
         }
     }
 

@@ -180,8 +180,7 @@ internal class CollectionPresenter(
         val enabled = active && ui.browse.isVisible && (!playlistModal || detail != null)
         val deck = destination == Destination.LIBRARY && viewMode == LibraryViewMode.FLOW
         browseList?.setFastScrolling(model.localMusicPreferences.load().fastScroll)
-        appearance.show(active, deck && ui.browse.isVisible, destination == Destination.SETTINGS,
-            if (detail != null) ui.trackAnchor else null)
+        appearance.show(active, deck && ui.browse.isVisible, destination == Destination.SETTINGS)
         val backdrop = when {
             homeSlot.isVisible -> homeBackdrop
             deck -> appearance.deckBackdrop

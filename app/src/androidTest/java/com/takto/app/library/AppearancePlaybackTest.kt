@@ -44,7 +44,7 @@ class AppearancePlaybackTest {
                     scenario.onActivity { activity ->
                         activity.findViewById<View>(R.id.nav_settings).performClick()
                         activity.findViewById<View>(R.id.settings_open_appearance).performClick()
-                        activity.findViewById<View>(R.id.background_glow).performClick()
+                        activity.findViewById<View>(R.id.background_gradient).performClick()
                         playback.seek(first, 5000)
                     }
                     await { playback.state.value.positionMs >= 4500 }

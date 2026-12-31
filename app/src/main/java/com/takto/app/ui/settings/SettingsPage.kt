@@ -111,7 +111,6 @@ internal class SettingsPage(
         Option(Page.APPEARANCE, R.string.library_appearance_carbon, R.id.background_carbon),
         Option(Page.APPEARANCE, R.string.library_appearance_dominant, R.id.background_dominant),
         Option(Page.APPEARANCE, R.string.library_appearance_gradient, R.id.background_gradient),
-        Option(Page.APPEARANCE, R.string.library_appearance_glow, R.id.background_glow),
         Option(Page.APPEARANCE, R.string.library_appearance_intensity, R.id.background_intensity),
         Option(Page.APPEARANCE, R.string.library_appearance_reset, R.id.restore_appearance),
     )

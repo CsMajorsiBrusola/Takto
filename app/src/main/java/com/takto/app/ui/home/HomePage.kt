@@ -338,7 +338,7 @@ internal class HomePage(
         val source = when (appearance.style) {
             LibraryBackgroundStyle.CARBON -> return graphite
             LibraryBackgroundStyle.DOMINANT_COLOR -> palette.dominant
-            LibraryBackgroundStyle.GRADIENT, LibraryBackgroundStyle.AMBIENT_GLOW -> palette.muted
+            LibraryBackgroundStyle.GRADIENT -> palette.muted
         }
         val scale = minOf(1f, 110f / maxOf(1, Color.red(source), Color.green(source), Color.blue(source)))
         val pigment = Color.rgb(
