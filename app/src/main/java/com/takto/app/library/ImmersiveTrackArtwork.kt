@@ -37,6 +37,7 @@ internal class ImmersiveTrackArtwork(context: Context, attrs: AttributeSet) : Vi
     private val renderer = ImmersiveArtworkRenderer()
     private val surfaceGradient = Paint()
     private var bitmap: Bitmap? = null
+    private var endColor = carbon
     private var binding: Binding? = null
     private var job: Job? = null
     private var requestedSize = 0
@@ -115,6 +116,7 @@ internal class ImmersiveTrackArtwork(context: Context, attrs: AttributeSet) : Vi
         bitmap = null
         metadataBright = false
         surfaceColor = carbon
+        endColor = carbon
         surfaceGradient.shader = null
         renderer.configure(null, 0f, 0f)
         scrollOffsetPx = 0
@@ -165,22 +167,24 @@ internal class ImmersiveTrackArtwork(context: Context, attrs: AttributeSet) : Vi
             }
             if (binding !== current || requestedSize != size) return@launch
             bitmap = cover?.first
-            surfaceColor = darkSurface(current.appearance, palette)
+            val style = current.appearance.style
+            endColor = if (style == LibraryBackgroundStyle.GRADIENT) {
+                darkSurface(current.appearance, palette?.secondary, .8f)
+            } else carbon
+            surfaceColor = darkSurface(current.appearance,
+                if (style == LibraryBackgroundStyle.DOMINANT_COLOR) palette?.dominant else palette?.strong)
             updateGeometry()
         }
     }
 
-    private fun darkSurface(appearance: LibraryAppearance, palette: ArtworkPalette?): Int {
-        val hue = when (appearance.style) {
-            LibraryBackgroundStyle.CARBON -> null
-            LibraryBackgroundStyle.DOMINANT_COLOR -> palette?.dominant
-            LibraryBackgroundStyle.GRADIENT -> palette?.muted
-        } ?: return carbon
+    private fun darkSurface(appearance: LibraryAppearance, color: Int?, strength: Float = 1f): Int {
+        if (appearance.style == LibraryBackgroundStyle.CARBON) return carbon
+        val hue = color ?: return carbon
         val maximum = maxOf(1, Color.red(hue), Color.green(hue), Color.blue(hue))
         val cap = minOf(1f, 85f / maximum)
         val subdued = Color.rgb((Color.red(hue) * cap).toInt(), (Color.green(hue) * cap).toInt(),
             (Color.blue(hue) * cap).toInt())
-        return ColorUtils.blendARGB(carbon, subdued, appearance.intensity.coerceIn(0, 60) / 100f)
+        return ColorUtils.blendARGB(carbon, subdued, appearance.intensity.coerceIn(0, 60) / 100f * strength)
     }
 
     private fun updateGeometry() {
@@ -193,8 +197,9 @@ internal class ImmersiveTrackArtwork(context: Context, attrs: AttributeSet) : Vi
             rightFraction = 0.78f, bottomFraction = 0.75f,
         )
         val gradient = binding?.appearance?.style == LibraryBackgroundStyle.GRADIENT
-        surfaceGradient.shader = if (gradient && h > 0 && surfaceColor != carbon) {
-            LinearGradient(0f, 0f, 0f, h, surfaceColor, carbon, Shader.TileMode.CLAMP)
+        surfaceGradient.shader = if (gradient && height > 0) {
+            LinearGradient(0f, 0f, 0f, (insetTopPx + height).toFloat(), surfaceColor, endColor,
+                Shader.TileMode.CLAMP)
         } else null
         redraw()
     }
@@ -212,8 +217,9 @@ internal class ImmersiveTrackArtwork(context: Context, attrs: AttributeSet) : Vi
         canvas.drawColor(surfaceColor)
         if (areaHeight() <= scrollOffsetPx && surfaceGradient.shader == null) return
         canvas.withSave {
-            translate(-insetLeftPx.toFloat(), -(insetTopPx + scrollOffsetPx).toFloat())
+            translate(-insetLeftPx.toFloat(), -insetTopPx.toFloat())
             if (surfaceGradient.shader != null) drawPaint(surfaceGradient)
+            translate(0f, -scrollOffsetPx.toFloat())
             renderer.draw(this)
         }
     }
