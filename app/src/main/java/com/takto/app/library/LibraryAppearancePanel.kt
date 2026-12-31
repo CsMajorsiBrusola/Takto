@@ -81,7 +81,8 @@ internal class LibraryAppearancePanel(
                 content.width >= dp(560)
             if (wide != nextWide) {
                 wide = nextWide
-                arrange()
+                // This runs during layout, where Android can drop the new children's layout request.
+                content.post { arrange() }
             }
         }
         intensity.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
