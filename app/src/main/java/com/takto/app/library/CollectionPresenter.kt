@@ -565,6 +565,19 @@ internal class CollectionPresenter(
             visibleTracks.getOrNull(ui.trackList.trackPosition(position))
                 ?.let { track -> collectionPositions[track.uri.toString()]?.let { play(it, openPlayer = false) } }
         }
+        ui.trackList.isTrackLiked = { position ->
+            visibleTracks.getOrNull(position)?.uri?.toString() in model.state.value.likedSongUris
+        }
+        ui.trackList.onSwipeQueue = { position ->
+            visibleTracks.getOrNull(position)?.let { track ->
+                songActions.queue(track, next = false)
+            }
+        }
+        ui.trackList.onSwipeLike = { position ->
+            visibleTracks.getOrNull(position)?.uri?.toString()?.let { uri ->
+                model.setSongLiked(uri, uri !in model.state.value.likedSongUris)
+            }
+        }
         ui.trackAnchor.setOnClickListener { closeAlbum() }
         ui.trackBack.setOnClickListener { closeAlbum() }
         ui.trackPlay.setOnClickListener { play(0, shuffle = false) }
