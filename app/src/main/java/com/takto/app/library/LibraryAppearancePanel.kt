@@ -32,7 +32,6 @@ internal class LibraryAppearancePanel(
         val title: TextView,
         val preview: View,
         val subtitle: TextView? = null,
-        val marker: TextView? = null,
     )
 
     private val context = binding.root.context
@@ -265,12 +264,9 @@ internal class LibraryAppearancePanel(
 
     private fun playerCard(immersive: Boolean, title: Int, subtitle: Int): Card {
         val preview = playerPreview(immersive)
-        val name = label(title, 12f).apply { setTypeface(typeface, android.graphics.Typeface.BOLD) }
-        val marker = label(12f, champagne).apply { text = "✓"; visibility = View.INVISIBLE }
-        val nameRow = LinearLayout(context).apply {
+        val name = label(title, 12f).apply {
             gravity = Gravity.CENTER
-            addView(name)
-            addView(marker, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(4) })
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
         }
         val summary = label(subtitle, 10f, secondary).apply {
             gravity = Gravity.CENTER
@@ -284,10 +280,10 @@ internal class LibraryAppearancePanel(
             isFocusable = true
             isClickable = true
             addView(preview, LinearLayout.LayoutParams(-1, dp(88)))
-            addView(nameRow, LinearLayout.LayoutParams(-1, dp(24)))
+            addView(name, LinearLayout.LayoutParams(-1, dp(24)))
             addView(summary, LinearLayout.LayoutParams(-1, dp(28)))
         }
-        return Card(root, name, preview, summary, marker)
+        return Card(root, name, preview, summary)
     }
 
     private fun selectorCard(title: Int, preview: View, id: Int = View.NO_ID): Card {
@@ -437,7 +433,7 @@ internal class LibraryAppearancePanel(
             if (selected) dp(2) else dp(1),
         )
         card.title.setTextColor(if (selected) champagne else primary)
-        card.marker?.visibility = if (selected) View.VISIBLE else View.INVISIBLE
+        card.root.isSelected = selected
     }
 
     private fun addWeighted(row: LinearLayout, view: View, index: Int, count: Int) {
