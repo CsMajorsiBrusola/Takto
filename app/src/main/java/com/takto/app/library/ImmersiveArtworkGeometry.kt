@@ -13,6 +13,7 @@ import android.graphics.RectF
 import android.graphics.Shader
 import androidx.core.graphics.ColorUtils
 import kotlin.math.roundToInt
+import androidx.core.graphics.get
 
 /** Reveals the actual surface beneath the cover, including any gradient or animated color. */
 internal class ImmersiveArtworkRenderer {
@@ -26,6 +27,7 @@ internal class ImmersiveArtworkRenderer {
         height: Float,
         horizontal: Boolean = false,
         trailingEdge: Boolean = false,
+        lateFade: Boolean = false,
     ) {
         region.set(0f, 0f, width, height)
         if (image == null || region.isEmpty) {
@@ -41,7 +43,12 @@ internal class ImmersiveArtworkRenderer {
             if (horizontal) (height - image.height * scale) / 2 else 0f)
         cover.setLocalMatrix(imageMatrix)
 
-        val fade = if (horizontal) mask(0f, width, true) else mask(0f, height, false)
+        val fade = when {
+            horizontal -> mask(0f, width, true)
+            // Keep most of the cover clear and dissolve only its lower part.
+            lateFade -> mask(height * .45f, height, false)
+            else -> mask(0f, height, false)
+        }
         val coverOpacity = if (trailingEdge) {
             ComposeShader(fade, mask(width * .65f, width, true), PorterDuff.Mode.DST_IN)
         } else {
@@ -94,7 +101,7 @@ internal fun isArtworkRegionBright(
         for (c in 0 until cols) {
             val xf = leftFraction + (rightFraction - leftFraction) * (c + 0.5f) / cols
             val bx = ((areaWidth * xf - dx) / scale).toInt().coerceIn(0, image.width - 1)
-            luminanceSum += ColorUtils.calculateLuminance(image.getPixel(bx, by))
+            luminanceSum += ColorUtils.calculateLuminance(image[bx, by])
             samples++
         }
     }

@@ -48,6 +48,7 @@ import java.text.NumberFormat
 import java.util.Locale
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
+import androidx.core.graphics.drawable.toDrawable
 
 internal class PortraitPlayer(
     private val binding: ScreenPlayerBinding,
@@ -82,6 +83,7 @@ internal class PortraitPlayer(
     private val backdrop = NowPlayingBackdrop(gradient, landscape)
     private val classicConstraints = ConstraintSet()
     private var styleApplied = false
+    private var transportAccent = Color.WHITE
     private var landscapeGuide = View.NO_ID
     private var backgroundStyle = LibraryBackgroundStyle.CARBON
     private var gradientColor = carbon
@@ -172,6 +174,8 @@ internal class PortraitPlayer(
                 albumArtwork.isVisible = false
                 artworkFallback.isVisible = true
                 updateHeaderContrast(null)
+                transportAccent = Color.WHITE
+                tintTransport()
             }
             val cached = update.mediaId?.let { paletteCache.cached("home:$it") }
             if ((!immersive && cached != null) || update.mediaId == null) animateBackground(cached?.palette)
@@ -274,6 +278,8 @@ internal class PortraitPlayer(
                 binding.artworkFallback.isVisible = bitmap == null
                 updateHeaderContrast(bitmap)
                 animateBackground(palette)
+                transportAccent = accentFrom(palette?.strong)
+                tintTransport()
                 sourceMime = mime
                 renderAudioSummary()
             }
@@ -378,16 +384,25 @@ internal class PortraitPlayer(
                 val controls = taktoPortraitTrack.measuredHeight + status + dp(46) +
                     elapsedTime.measuredHeight + transportHeight + volumeRow.measuredHeight +
                     buttonSize + outputName.measuredHeight + dp(28)
-                val hero = (availableHeight - controls - taktoPortraitHeader.measuredHeight)
+                val free = (availableHeight - controls - taktoPortraitHeader.measuredHeight)
                     .coerceAtLeast(dp(32))
+                // Stop the hero just below a square cover and give the leftover height to the controls.
+                val hero = minOf(free, (root.width - root.paddingTop -
+                    taktoPortraitHeader.measuredHeight + dp(20)).coerceAtLeast(dp(32)))
+                val surplus = free - hero
+                seekBar.setTopMargin(surplus / 5)
+                taktoPortraitTransport.setTopMargin(dp(6) + surplus * 3 / 10)
+                volumeRow.setTopMargin(surplus * 3 / 10)
+                taktoPortraitFooter.setTopMargin(dp(4) + surplus / 5)
                 val params = artworkFrame.layoutParams
                 if (params.width != contentWidth || params.height != hero) {
                     params.width = contentWidth
                     params.height = hero
                     artworkFrame.layoutParams = params
                 }
-                backdrop.setPortraitArtworkBottom(root.paddingTop + taktoPortraitHeader.measuredHeight +
-                    hero + taktoPortraitTrack.measuredHeight / 2)
+                // Never taller than the screen is wide, so a square cover is not cropped at the sides.
+                backdrop.setPortraitArtworkBottom(minOf(root.width, root.paddingTop +
+                    taktoPortraitHeader.measuredHeight + hero + taktoPortraitTrack.measuredHeight / 2))
             }
             updateArtworkRequest()
             return@with
@@ -488,6 +503,7 @@ internal class PortraitPlayer(
         classicConstraints.applyTo(playerContent)
         root.background = if (immersive) backdrop else gradient
         shuffle.isVisible = !immersive
+        closePlayer.isVisible = !immersive
         repeat.isVisible = !immersive
         immersiveQuality.isVisible = immersive
         volumeRow.isVisible = immersive
@@ -514,7 +530,7 @@ internal class PortraitPlayer(
             else android.graphics.Typeface.BOLD)
         val ripple = android.graphics.drawable.RippleDrawable(
             ColorStateList.valueOf(ColorUtils.setAlphaComponent(textPrimary, 45)), null,
-            android.graphics.drawable.ColorDrawable(Color.WHITE),
+            Color.WHITE.toDrawable(),
         )
         playPause.background = if (immersive) ripple else ContextCompat.getDrawable(context, R.drawable.takto_portrait_play)
         playPause.imageTintList = ColorStateList.valueOf(if (immersive) textPrimary else carbon)
@@ -556,6 +572,15 @@ internal class PortraitPlayer(
                     connect(R.id.takto_portrait_transport, ConstraintSet.START, R.id.seek_bar, ConstraintSet.START)
                     connect(R.id.takto_portrait_transport, ConstraintSet.END, R.id.seek_bar, ConstraintSet.END)
                 }
+                if (!landscape) {
+                    val menu = R.id.player_options
+                    val title = R.id.takto_portrait_track
+                    clear(menu, ConstraintSet.TOP)
+                    connect(menu, ConstraintSet.BOTTOM, title, ConstraintSet.BOTTOM)
+                    connect(menu, ConstraintSet.END, ConstraintSet.PARENT_ID, ConstraintSet.END, dp(24))
+                    constrainWidth(menu, dp(44))
+                    constrainHeight(menu, dp(44))
+                }
                 applyTo(playerContent)
             }
             taktoPortraitHeader.gravity = if (landscape) Gravity.START or Gravity.CENTER_VERTICAL else Gravity.CENTER
@@ -573,8 +598,64 @@ internal class PortraitPlayer(
             taktoPortraitHeading.gravity = Gravity.CENTER
             taktoPortraitAlbum.gravity = Gravity.CENTER
         }
+        if (!immersive) {
+            for (bar in listOf(seekBar, mediaVolume)) {
+                bar.progressTintList = null
+                bar.thumbTintList = null
+                bar.progressBackgroundTintList = null
+            }
+        }
+        val circled = immersive && !landscape
+        playerOptions.background = if (circled) GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(0x33ffffff)
+            setStroke(dp(1), 0x40ffffff)
+        } else android.util.TypedValue().let {
+            context.theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, it, true)
+            ContextCompat.getDrawable(context, it.resourceId)
+        }
+        // Keep long titles clear of the button without narrowing what is anchored to this block.
+        taktoPortraitTrack.setPaddingRelative(0, 0, if (circled) dp(56) else 0, 0)
+        val inset = dp(if (circled) 10 else 14)
+        playerOptions.setPadding(inset, inset, inset, inset)
+        tintTransport()
         updateHeaderContrast(if (immersive && landscape) currentArtworkBitmap() else null)
         renderAudioSummary()
+    }
+
+    /** A light tint of the cover's color, so the icons stay readable on the dark glass. */
+    private fun accentFrom(color: Int?): Int {
+        if (color == null) return Color.WHITE
+        val hsl = FloatArray(3)
+        ColorUtils.colorToHSL(color, hsl)
+        // Grey covers keep neutral icons instead of picking up a random hue.
+        if (hsl[1] < .12f) return Color.WHITE
+        hsl[1] = hsl[1].coerceIn(.55f, .9f)
+        hsl[2] = .78f
+        return ColorUtils.HSLToColor(hsl)
+    }
+
+    private fun tintTransport() = with(binding) {
+        if (!immersive) return@with
+        playPause.imageTintList = ColorStateList.valueOf(transportAccent)
+        previousTrack.setControlState(state.canSkipPrevious)
+        nextTrack.setControlState(state.canSkipNext)
+        for (text in listOf(trackTitle, immersiveQuality, elapsedTime, totalTime, audioInfo, outputName)) {
+            text.setTextColor(transportAccent)
+        }
+        trackArtist.setTextColor(ColorUtils.setAlphaComponent(transportAccent, 190))
+        val accent = ColorStateList.valueOf(transportAccent)
+        val track = ColorStateList.valueOf(ColorUtils.setAlphaComponent(transportAccent, 70))
+        for (bar in listOf(seekBar, mediaVolume)) {
+            bar.progressTintList = accent
+            bar.thumbTintList = accent
+            bar.progressBackgroundTintList = track
+        }
+        for (index in 0 until volumeRow.childCount) {
+            (volumeRow.getChildAt(index) as? android.widget.ImageView)?.imageTintList = accent
+        }
+        for (button in listOf(lyrics, audioOutput, queue)) button.imageTintList = accent
+        if (!landscape) playerOptions.imageTintList = accent
     }
 
     private var lastLoadedArtwork: Bitmap? = null
@@ -631,7 +712,9 @@ internal class PortraitPlayer(
 
     private fun ImageButton.setControlState(available: Boolean, selected: Boolean = false) {
         isEnabled = available
+        val transport = immersive && (this === binding.previousTrack || this === binding.nextTrack)
         imageTintList = ColorStateList.valueOf(when {
+            transport -> if (available) transportAccent else ColorUtils.setAlphaComponent(transportAccent, 110)
             !available -> if (immersive) 0xffbdbdbd.toInt() else secondary
             selected -> champagne
             else -> if (immersive) Color.WHITE else primary

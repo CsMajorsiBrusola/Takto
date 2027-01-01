@@ -7,12 +7,12 @@
         </shape>
     </item>
     <item android:id="@android:id/progress">
-        <scale android:scaleWidth="100%">
+        <clip android:gravity="left" android:clipOrientation="horizontal">
             <shape>
                 <size android:height="8dp" />
                 <solid android:color="@color/takto_portrait_primary" />
                 <corners android:radius="4dp" />
             </shape>
-        </scale>
+        </clip>
     </item>
 </layer-list>

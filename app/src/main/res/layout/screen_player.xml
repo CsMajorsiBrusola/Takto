@@ -256,10 +256,13 @@
                 android:layout_weight="1"
                 android:layout_marginHorizontal="7dp"
                 android:contentDescription="@string/now_media_volume"
-                android:minHeight="3dp"
-                android:maxHeight="3dp"
-                android:progressDrawable="@drawable/bg_player_seek_track"
-                android:thumb="@drawable/bg_player_seek_thumb"
+                android:minHeight="8dp"
+                android:maxHeight="8dp"
+                android:paddingStart="6dp"
+                android:paddingEnd="6dp"
+                android:thumbOffset="6dp"
+                android:progressDrawable="@drawable/takto_portrait_seek_track"
+                android:thumb="@drawable/takto_portrait_seek_thumb"
                 android:splitTrack="false" />
             <ImageView
                 android:layout_width="20dp"
