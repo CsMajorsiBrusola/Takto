@@ -24,6 +24,7 @@ import com.takto.app.library.ImmersiveArtworkRenderer
 import kotlin.math.roundToInt
 import kotlin.random.Random
 import androidx.core.graphics.get
+import androidx.core.graphics.scale
 
 /** Draws the cover behind the inset-safe controls, including under transparent system bars. */
 internal class NowPlayingBackdrop(private val surface: Drawable, private val landscape: Boolean) : Drawable() {
@@ -159,7 +160,21 @@ internal class NowPlayingBackdrop(private val surface: Drawable, private val lan
         small.getPixels(pixels, 0, size, 0, 0, size, size)
         // Three horizontal/vertical box passes approximate a Gaussian. Each pass transposes.
         repeat(6) { pixels = blurAndTranspose(pixels, size, radius) }
-        return Bitmap.createBitmap(pixels, size, size, Bitmap.Config.ARGB_8888)
+        return enlarge(Bitmap.createBitmap(pixels, size, size, Bitmap.Config.ARGB_8888))
+    }
+
+    /** Doubles the size and re-blurs each time, so no pixel grid shows once it fills the screen. */
+    private fun enlarge(source: Bitmap): Bitmap {
+        var result = source
+        while (result.width < SMOOTH_SIZE) {
+            val size = result.width * 2
+            val scaled = result.scale(size, size)
+            var pixels = IntArray(size * size)
+            scaled.getPixels(pixels, 0, size, 0, 0, size, size)
+            repeat(2) { pixels = blurAndTranspose(pixels, size, 2) }
+            result = Bitmap.createBitmap(pixels, size, size, Bitmap.Config.ARGB_8888)
+        }
+        return result
     }
 
     private fun blurAndTranspose(input: IntArray, size: Int, radius: Int): IntArray {
@@ -207,6 +222,7 @@ internal class NowPlayingBackdrop(private val surface: Drawable, private val lan
         const val BLUR_RADIUS = 5
         const val MIRROR_SIZE = 64
         const val MIRROR_RADIUS = 3
+        const val SMOOTH_SIZE = 192
         const val GRAIN_SIZE = 128
     }
 }

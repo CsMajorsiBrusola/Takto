@@ -248,7 +248,7 @@
                 android:layout_width="20dp"
                 android:layout_height="20dp"
                 android:importantForAccessibility="no"
-                android:src="@drawable/volume_low" />
+                android:src="@drawable/immersive_volume_low" />
             <SeekBar
                 android:id="@+id/media_volume"
                 android:layout_width="0dp"
@@ -268,7 +268,7 @@
                 android:layout_width="20dp"
                 android:layout_height="20dp"
                 android:importantForAccessibility="no"
-                android:src="@drawable/volume_high" />
+                android:src="@drawable/immersive_volume_high" />
         </LinearLayout>
         <TextView
             android:id="@+id/output_name"
