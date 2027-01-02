@@ -7,6 +7,7 @@ import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.net.Uri
@@ -23,6 +24,7 @@ import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.WindowManager
 import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
 import android.view.inputmethod.EditorInfo
@@ -1244,34 +1246,135 @@ internal class SettingsPage(
         excludeId: String? = null,
         onName: (String) -> Unit,
     ) {
-        val input = EditText(context).apply {
-            setSingleLine(true)
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-            setText(initialName)
-            setSelection(text.length)
-            hint = context.getString(R.string.equalizer_preset_name)
+        val themedContext = AlertDialog.Builder(context, R.style.CollectionDialog).context
+        val content = LinearLayout(themedContext).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22), dp(20), dp(22), dp(20))
+            background = rounded(themedContext.getColor(R.color.settings_card), 24)
+            isFocusableInTouchMode = true
         }
-        val dialog = AlertDialog.Builder(context)
-            .setTitle(title)
-            .setView(input)
-            .setNegativeButton(android.R.string.cancel, null)
-            .setPositiveButton(R.string.equalizer_save, null)
+        content.addView(TextView(themedContext).apply {
+            setText(title)
+            textSize = 20f
+            setTextColor(themedContext.getColor(R.color.takto_portrait_primary))
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            labelFor = R.id.personalization_input
+        })
+        content.addView(TextView(themedContext).apply {
+            setText(R.string.equalizer_preset_name_prompt)
+            textSize = 14f
+            setTextColor(themedContext.getColor(R.color.takto_portrait_secondary))
+            setPadding(0, dp(5), 0, dp(14))
+        })
+        val input = EditText(themedContext).apply {
+            id = R.id.personalization_input
+            setSingleLine(true)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
+            imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_EXTRACT_UI or
+                EditorInfo.IME_FLAG_NO_FULLSCREEN
+            setText(initialName)
+            setSelection(length())
+            hint = context.getString(R.string.equalizer_preset_name)
+            setHintTextColor(context.getColor(R.color.takto_portrait_secondary))
+            setTextColor(context.getColor(R.color.takto_portrait_primary))
+            textSize = 15f
+            filters = arrayOf(android.text.InputFilter.LengthFilter(96))
+            setPadding(dp(14), 0, dp(14), 0)
+            background = presetNameInputBackground(false)
+            setOnFocusChangeListener { _, focused -> background = presetNameInputBackground(focused) }
+        }
+        content.addView(input, LinearLayout.LayoutParams(-1, dp(50)))
+
+        val actions = LinearLayout(themedContext).apply {
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val cancelButton = presetNameActionButton(themedContext, R.string.personalization_cancel, primary = false)
+        val saveButton = presetNameActionButton(themedContext, R.string.equalizer_save, primary = true)
+        actions.addView(cancelButton, LinearLayout.LayoutParams(0, dp(48), 1f).apply {
+            marginEnd = dp(6)
+        })
+        actions.addView(saveButton, LinearLayout.LayoutParams(0, dp(48), 1f).apply {
+            marginStart = dp(6)
+        })
+        content.addView(actions, LinearLayout.LayoutParams(-1, -2).apply {
+            topMargin = dp(18)
+        })
+
+        val dialogScroll = ScrollView(themedContext).apply {
+            isFillViewport = true
+            clipToPadding = false
+            isVerticalScrollBarEnabled = false
+            addView(content)
+        }
+        val dialog = AlertDialog.Builder(context, R.style.CollectionDialog)
+            .setView(dialogScroll, 0, 0, 0, 0)
             .create()
+        val dialogWidth = minOf(
+            context.resources.displayMetrics.widthPixels - dp(32),
+            dp(480),
+        ).coerceAtLeast(dp(280))
         dialog.setOnShowListener {
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val name = input.text.toString().trim()
-                when {
-                    name.isEmpty() -> input.error = context.getString(R.string.equalizer_name_required)
-                    isPresetNameTaken(name, excludeId) ->
-                        input.error = context.getString(R.string.equalizer_duplicate_name)
-                    else -> {
-                        dialog.dismiss()
-                        onName(name)
-                    }
+            dialog.window?.apply {
+                setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+                setLayout(dialogWidth, WindowManager.LayoutParams.WRAP_CONTENT)
+                setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
+                    WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
+            }
+        }
+        cancelButton.setOnClickListener { dialog.dismiss() }
+        saveButton.setOnClickListener {
+            val name = input.text.toString().trim()
+            when {
+                name.isEmpty() -> input.error = context.getString(R.string.equalizer_name_required)
+                isPresetNameTaken(name, excludeId) ->
+                    input.error = context.getString(R.string.equalizer_duplicate_name)
+                else -> {
+                    dialog.dismiss()
+                    onName(name)
                 }
             }
         }
+        input.setOnEditorActionListener { _, action, _ ->
+            if (action != EditorInfo.IME_ACTION_DONE) return@setOnEditorActionListener false
+            saveButton.performClick()
+            true
+        }
+        content.requestFocus()
+        dialog.setOnDismissListener {
+            input.context.getSystemService(InputMethodManager::class.java)
+                ?.hideSoftInputFromWindow(input.windowToken, 0)
+        }
         dialog.show()
+    }
+
+    private fun presetNameActionButton(
+        buttonContext: Context,
+        title: Int,
+        primary: Boolean,
+    ): TextView = TextView(buttonContext).apply {
+        setText(title)
+        textSize = 14f
+        gravity = Gravity.CENTER
+        isFocusable = true
+        isClickable = true
+        setTextColor(if (primary) Color.rgb(17, 17, 17) else ivory)
+        val fill = buttonContext.getColor(
+            if (primary) R.color.player_champagne else R.color.player_graphite,
+        )
+        background = RippleDrawable(
+            ColorStateList.valueOf(if (primary) Color.argb(45, 17, 17, 17)
+                else Color.argb(55, 181, 164, 132)),
+            rounded(fill, 24),
+            rounded(Color.WHITE, 24),
+        )
+    }
+
+    private fun presetNameInputBackground(focused: Boolean) = GradientDrawable().apply {
+        cornerRadius = dp(12).toFloat()
+        setColor(context.getColor(R.color.player_background))
+        setStroke(dp(1), context.getColor(
+            if (focused) R.color.player_champagne else R.color.player_graphite,
+        ))
     }
 
     private fun isPresetNameTaken(name: String, excludeId: String?): Boolean {

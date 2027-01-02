@@ -85,6 +85,7 @@
     <string name="equalizer_delete">Delete</string>
     <string name="equalizer_delete_title">Delete preset?</string>
     <string name="equalizer_delete_message">Delete “%1$s”?</string>
+    <string name="equalizer_preset_name_prompt">Give this preset a name.</string>
     <string name="equalizer_preset_name">Preset name</string>
     <string name="equalizer_name_required">Enter a preset name.</string>
     <string name="equalizer_duplicate_name">A preset with this name already exists.</string>
