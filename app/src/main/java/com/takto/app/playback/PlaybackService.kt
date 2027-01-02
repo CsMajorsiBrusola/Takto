@@ -18,7 +18,10 @@ import androidx.media3.common.MediaLibraryInfo
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.ShuffleOrder
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -53,6 +56,7 @@ class PlaybackService : MediaSessionService() {
     private lateinit var listeningHistory: ListeningHistoryRecorder
     private lateinit var playbackPreferencesStore: PlaybackPreferencesStore
     private lateinit var volumeFade: PlaybackVolumeFade
+    private lateinit var equalizerProcessor: BuiltInEqualizerProcessor
     private var playbackPreferences = PlaybackPreferences()
     private val listeningScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -96,6 +100,7 @@ class PlaybackService : MediaSessionService() {
         val previous = playbackPreferences
         if (previous == next) return
         playbackPreferences = next
+        equalizerProcessor.update(next)
         if (previous.skipSilence != next.skipSilence) player.skipSilenceEnabled = next.skipSilence
         if (previous.fadeDurationSeconds != next.fadeDurationSeconds) {
             if (next.fadeDurationSeconds == 0) {
@@ -232,7 +237,19 @@ class PlaybackService : MediaSessionService() {
         super.onCreate()
         playbackPreferencesStore = PlaybackPreferencesStore(this)
         playbackPreferences = playbackPreferencesStore.load()
-        player = ExoPlayer.Builder(this).build().apply {
+        equalizerProcessor = BuiltInEqualizerProcessor().apply { update(playbackPreferences) }
+        val renderersFactory = object : DefaultRenderersFactory(this) {
+            override fun buildAudioSink(
+                context: Context,
+                enableFloatOutput: Boolean,
+                enableAudioOutputPlaybackParams: Boolean,
+            ): AudioSink = DefaultAudioSink.Builder(context)
+                .setEnableFloatOutput(false)
+                .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
+                .setAudioProcessors(arrayOf(equalizerProcessor))
+                .build()
+        }
+        player = ExoPlayer.Builder(this, renderersFactory).build().apply {
             setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
@@ -350,7 +367,7 @@ class PlaybackService : MediaSessionService() {
                 result.setAvailableSessionCommands(MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS
                     .buildUpon().add(QUEUE_COMMAND).add(SOURCE_COMMAND).add(RESTORE_COMMAND)
                     .add(SLEEP_COMMAND).add(SLEEP_UPDATE).add(REMOVE_QUEUE_COMMAND).add(MOVE_QUEUE_COMMAND)
-                    .add(SHUFFLE_COMMAND).add(EQUALIZER_COMMAND).build())
+                    .add(SHUFFLE_COMMAND).build())
             }
             return Futures.immediateFuture(result.build())
         }
@@ -383,10 +400,6 @@ class PlaybackService : MediaSessionService() {
                     }
                     player.shuffleModeEnabled = enabled
                     return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
-                }
-                if (customCommand == EQUALIZER_COMMAND) {
-                    val extras = Bundle().apply { putInt(AUDIO_SESSION_ID, player.audioSessionId) }
-                    return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS, extras))
                 }
                 if (customCommand == SLEEP_COMMAND) {
                     checkSleepTimer()
@@ -539,8 +552,6 @@ class PlaybackService : MediaSessionService() {
         internal const val SLEEP_DEADLINE = "deadline"
         internal val SHUFFLE_COMMAND = SessionCommand("com.takto.app.SET_SHUFFLE", Bundle.EMPTY)
         internal const val SHUFFLE_ENABLED = "enabled"
-        internal val EQUALIZER_COMMAND = SessionCommand("com.takto.app.OPEN_EQUALIZER", Bundle.EMPTY)
-        internal const val AUDIO_SESSION_ID = "audio_session_id"
         private const val TAG = "PlaybackService"
     }
 }

@@ -11,6 +11,7 @@ import android.graphics.drawable.RippleDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
+import android.text.InputType
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.TextPaint
@@ -27,6 +28,8 @@ import android.view.inputmethod.EditorInfo
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.EditText
+import android.widget.PopupMenu
 import android.widget.SeekBar
 import android.widget.ScrollView
 import android.widget.TextView
@@ -44,6 +47,8 @@ import com.takto.app.R
 import com.takto.app.databinding.SearchInputBinding
 import com.takto.app.library.CollapsibleHeader
 import com.takto.app.library.LocalMusicPreferences
+import com.takto.app.playback.BuiltInEqualizerPresets
+import com.takto.app.playback.EqualizerPreset
 import com.takto.app.playback.PlaybackConnection
 import com.takto.app.playback.PlaybackPreferences
 import com.takto.app.playback.PlaybackPreferencesStore
@@ -53,6 +58,8 @@ import com.takto.app.ui.pillAnimationsEnabled
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.Locale
+import java.util.UUID
 import kotlin.math.roundToInt
 
 internal class SettingsPage(
@@ -69,8 +76,17 @@ internal class SettingsPage(
     private val playback: PlaybackConnection,
     saved: Bundle?,
 ) : FrameLayout(context) {
+    private companion object {
+        const val PRESET_EDIT = 1
+        const val PRESET_RENAME = 2
+        const val PRESET_DUPLICATE = 3
+        const val PRESET_DELETE = 4
+    }
+
     private enum class Page(val title: Int, val icon: Int) {
         PLAYBACK(R.string.settings_playback, R.drawable.ic_player_next),
+        EQUALIZER(R.string.settings_equalizer, R.drawable.ic_player_sound),
+        PRESETS(R.string.equalizer_presets, R.drawable.ic_player_sound),
         LOCAL(R.string.settings_local_music, R.drawable.ic_settings_music),
         APPEARANCE(R.string.settings_appearance, R.drawable.ic_settings_palette),
         ABOUT(R.string.settings_about, R.drawable.ic_settings_info),
@@ -124,6 +140,8 @@ internal class SettingsPage(
     }
     private var query = saved?.getString("settings.query").orEmpty()
     private var rootPosition = saved?.getInt("settings.rootPosition") ?: 0
+    private var equalizerScrollPosition = saved?.getInt("settings.equalizerPosition") ?: 0
+    private var editingPresetId = saved?.getString("settings.equalizerEditingPreset")
     private var clearance = 0
     private var keyboardOverlap = 0
     private var topInset = 0
@@ -159,15 +177,18 @@ internal class SettingsPage(
         }
         if (page == null && query.isEmpty()) return false
         hideKeyboard()
-        if (page == null) {
+        if (page == Page.PRESETS) {
+            page = Page.EQUALIZER
+        } else if (page == null) {
             query = ""
             rootPosition = 0
         } else {
+            if (page == Page.EQUALIZER) editingPresetId = null
             page = null
             licenseDocument = null
         }
         rebuild(animate = true)
-        scrollTo(rootPosition)
+        scrollTo(if (page == Page.EQUALIZER) equalizerScrollPosition else rootPosition)
         return true
     }
 
@@ -177,6 +198,8 @@ internal class SettingsPage(
         out.putString("settings.query", query)
         out.putInt("settings.position", scroll?.scrollY ?: 0)
         out.putInt("settings.rootPosition", rootPosition)
+        out.putInt("settings.equalizerPosition", equalizerScrollPosition)
+        out.putString("settings.equalizerEditingPreset", editingPresetId)
     }
 
     fun refreshPermission() {
@@ -255,7 +278,8 @@ internal class SettingsPage(
     private val useSettingsColumns get() = landscape && widthForLayout >= dp(640)
 
     private fun open(destination: Page, anchor: Int = 0) {
-        rootPosition = scroll?.scrollY ?: 0
+        if (page == null) rootPosition = scroll?.scrollY ?: 0
+        if (page == Page.EQUALIZER) equalizerScrollPosition = scroll?.scrollY ?: 0
         hideKeyboard()
         page = destination
         licenseDocument = null
@@ -310,6 +334,15 @@ internal class SettingsPage(
             else android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
             if (android.os.Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
         }, LinearLayout.LayoutParams(0, -2, 1f))
+        if (selected == Page.PRESETS) {
+            title.addView(icon(R.drawable.ic_playlist_plus).apply {
+                contentDescription = context.getString(R.string.equalizer_add_preset)
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+                background = ripple()
+                isFocusable = true
+                setOnClickListener { saveCurrentAsPreset(remainOnPresetPage = true) }
+            }, LinearLayout.LayoutParams(dp(48), dp(48)))
+        }
         heading.addView(title)
 
         if (selected == null) heading.addView(searchField(heading), LinearLayout.LayoutParams(-1, dp(48)).apply {
@@ -397,7 +430,9 @@ internal class SettingsPage(
         val words = query.trim().split(Regex("\\s+")).filter(String::isNotEmpty)
         if (words.isNotEmpty()) {
             fun matches(text: String) = words.all { text.contains(it, ignoreCase = true) }
-            val pages = Page.entries.filter { matches(context.getString(it.title)) }
+            val pages = Page.entries.filter {
+                it != Page.EQUALIZER && it != Page.PRESETS && matches(context.getString(it.title))
+            }
             val matching = options.filter {
                 matches(context.getString(it.title)) ||
                         (it.page !in pages && matches("${context.getString(it.page.title)} ${context.getString(it.title)}"))
@@ -551,6 +586,14 @@ internal class SettingsPage(
     }
 
     private fun fillSubpage(host: LinearLayout, selected: Page) {
+        if (selected == Page.EQUALIZER) {
+            equalizerPage(host)
+            return
+        }
+        if (selected == Page.PRESETS) {
+            presetsPage(host)
+            return
+        }
         if (selected == Page.PLAYBACK) {
             playbackPage(host)
             return
@@ -603,7 +646,8 @@ internal class SettingsPage(
                     append(note(R.string.settings_guide_play))
                     append(note(R.string.settings_guide_search))
                 }
-                Page.LOCAL, Page.PLAYBACK, Page.APPEARANCE, Page.CREDITS, Page.PRIVACY, Page.TERMS -> Unit
+                Page.LOCAL, Page.PLAYBACK, Page.EQUALIZER, Page.PRESETS, Page.APPEARANCE,
+                Page.CREDITS, Page.PRIVACY, Page.TERMS -> Unit
                 Page.LICENSES -> Unit
             }
         })
@@ -711,7 +755,7 @@ internal class SettingsPage(
         val settings = playbackPreferences.load()
         val audio = card().apply {
             append(row(R.string.settings_equalizer, R.drawable.ic_player_sound,
-                action = playback::openEqualizer).apply { id = R.id.settings_equalizer_row })
+                action = { open(Page.EQUALIZER) }).apply { id = R.id.settings_equalizer_row })
             append(playbackToggle(
                 R.string.settings_skip_silence, R.string.settings_skip_silence_summary,
                 R.drawable.ic_settings_music, settings.skipSilence, R.id.settings_skip_silence_row,
@@ -763,8 +807,419 @@ internal class SettingsPage(
         }
     }
 
+    private fun equalizerPage(host: LinearLayout) {
+        val settings = playbackPreferences.load()
+        val controls = card().apply {
+            append(playbackToggle(
+                R.string.equalizer_enable,
+                R.string.equalizer_enable_summary,
+                R.drawable.ic_player_sound,
+                settings.equalizerEnabled,
+                View.NO_ID,
+            ) { enabled ->
+                updateEqualizerPreferences { it.copy(equalizerEnabled = enabled) }
+            })
+            append(row(
+                R.string.equalizer_presets,
+                R.drawable.ic_player_sound,
+                subtitle = R.string.settings_off,
+                onSubtitle = {
+                    it.text = if (isPresetModified(settings)) {
+                        context.getString(R.string.equalizer_modified_preset, selectedPresetName(settings))
+                    } else selectedPresetName(settings)
+                },
+            ) { open(Page.PRESETS) })
+        }
+        host.addView(controls, LinearLayout.LayoutParams(-1, -2).apply {
+            bottomMargin = dp(12)
+        })
+
+        val bands = card().apply {
+            setPadding(dp(8), dp(12), dp(8), dp(12))
+            addView(LinearLayout(context).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                val labels = listOf(
+                    "31\nHz", "62\nHz", "125\nHz", "250\nHz", "500\nHz",
+                    "1\nkHz", "2\nkHz", "4\nkHz", "8\nkHz", "16\nkHz",
+                )
+                labels.forEachIndexed { index, text ->
+                    addView(gainFader(
+                        text,
+                        settings.equalizerGainsDb.getOrElse(index) { 0f },
+                    ) { gain ->
+                        updateEqualizerPreferences { preferences ->
+                            val gains = preferences.equalizerGainsDb.toMutableList()
+                            while (gains.size < 10) gains.add(0f)
+                            gains[index] = gain
+                            preferences.copy(equalizerGainsDb = gains)
+                        }
+                    }, LinearLayout.LayoutParams(0, -2, 1f))
+                }
+            })
+        }
+        addLocalSection(host, R.string.equalizer_bands, bands)
+
+        val preamp = card().apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(12), dp(10), dp(12), dp(12))
+            addView(gainFader(
+                context.getString(R.string.equalizer_preamp),
+                settings.equalizerPreampDb,
+                faderHeight = dp(176),
+            ) { gain ->
+                updateEqualizerPreferences { it.copy(equalizerPreampDb = gain) }
+            }, LinearLayout.LayoutParams(dp(112), -2))
+        }
+        addLocalSection(host, R.string.equalizer_preamp, preamp)
+
+        val actions = LinearLayout(context).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(actionButton(R.string.equalizer_reset, primary = false) {
+                resetEqualizer()
+            }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(5) })
+            if (settings.customEqualizerPresets.any { it.id == settings.equalizerPresetId }) {
+                addView(actionButton(R.string.equalizer_save_changes, primary = false) {
+                    saveEditedPreset()
+                }, LinearLayout.LayoutParams(0, dp(48), 1f).apply {
+                    marginStart = dp(5)
+                    marginEnd = dp(5)
+                })
+            }
+            addView(actionButton(R.string.equalizer_save_as_preset, primary = true) {
+                saveCurrentAsPreset()
+            }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(5) })
+        }
+        host.addView(actions, LinearLayout.LayoutParams(-1, -2).apply {
+            topMargin = dp(8)
+            bottomMargin = dp(20)
+        })
+    }
+
+    private fun gainFader(
+        labelText: String,
+        initialGain: Float,
+        faderHeight: Int = dp(160),
+        onChange: (Float) -> Unit,
+    ): View = column().apply {
+        gravity = Gravity.CENTER_HORIZONTAL
+        val value = label(0, 9f, champagne).apply {
+            text = context.getString(R.string.equalizer_gain_value, initialGain)
+            gravity = Gravity.CENTER
+            maxLines = 1
+        }
+        addView(value, LinearLayout.LayoutParams(-1, dp(20)))
+        addView(EqualizerGainSlider(context, labelText.replace('\n', ' '), initialGain) { gain ->
+            value.text = context.getString(R.string.equalizer_gain_value, gain)
+            onChange(gain)
+        }, LinearLayout.LayoutParams(-1, faderHeight))
+        addView(label(0, 8f, secondary).apply {
+            text = labelText
+            gravity = Gravity.CENTER
+            maxLines = 2
+            setLineSpacing(0f, .9f)
+            contentDescription = labelText.replace('\n', ' ')
+        }, LinearLayout.LayoutParams(-1, dp(30)))
+    }
+
+    private fun presetsPage(host: LinearLayout) {
+        val preferences = playbackPreferences.load()
+        val builtIns = card()
+        BuiltInEqualizerPresets.all.forEach { preset ->
+            builtIns.append(presetRow(
+                preset.name,
+                when {
+                    preset.id != preferences.equalizerPresetId -> 0
+                    isPresetModified(preferences) -> R.string.equalizer_selected_modified
+                    else -> R.string.equalizer_selected
+                },
+                selected = preset.id == preferences.equalizerPresetId,
+                onClick = { selectPreset(preset) },
+            ))
+        }
+        addLocalSection(host, R.string.equalizer_builtin_presets, builtIns)
+
+        val custom = card()
+        if (preferences.customEqualizerPresets.isEmpty()) {
+            custom.addView(note(R.string.equalizer_no_custom_presets))
+        } else {
+            preferences.customEqualizerPresets.forEach { preset ->
+                custom.append(presetRow(
+                    preset.name,
+                    when {
+                        preset.id != preferences.equalizerPresetId -> R.string.equalizer_custom_preset
+                        isPresetModified(preferences) -> R.string.equalizer_selected_modified
+                        else -> R.string.equalizer_selected
+                    },
+                    selected = preset.id == preferences.equalizerPresetId,
+                    onClick = { selectPreset(preset) },
+                    menuPreset = preset,
+                ))
+            }
+        }
+        addLocalSection(host, R.string.equalizer_my_presets, custom)
+    }
+
+    private fun presetRow(
+        name: String,
+        subtitle: Int,
+        selected: Boolean,
+        onClick: () -> Unit,
+        menuPreset: EqualizerPreset? = null,
+    ): View = LinearLayout(context).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        minimumHeight = dp(56)
+        setPadding(dp(16), dp(6), dp(8), dp(6))
+        background = ripple()
+        isFocusable = true
+        isClickable = true
+        setOnClickListener { onClick() }
+        addView(column().apply {
+            addView(label(0, 14f).apply { text = name })
+            if (subtitle != 0) addView(label(subtitle, 11f, if (selected) champagne else secondary))
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        if (menuPreset != null) {
+            addView(icon(R.drawable.ic_player_more).apply {
+                contentDescription = context.getString(R.string.equalizer_preset_actions, name)
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+                background = ripple()
+                isFocusable = true
+                setOnClickListener { showPresetMenu(menuPreset, this) }
+            }, LinearLayout.LayoutParams(dp(40), dp(40)))
+        } else if (selected) {
+            addView(icon(R.drawable.ic_takto_check), LinearLayout.LayoutParams(dp(20), dp(20)))
+        }
+    }
+
+    private fun selectPreset(preset: EqualizerPreset) {
+        updatePlaybackPreferences {
+            it.copy(
+                equalizerPresetId = preset.id,
+                equalizerGainsDb = preset.gainsDb,
+                equalizerPreampDb = preset.preampDb,
+            )
+        }
+        editingPresetId = null
+        page = Page.EQUALIZER
+        rebuild(animate = true)
+        scrollTo(equalizerScrollPosition)
+    }
+
+    private fun selectedPresetName(preferences: PlaybackPreferences): String =
+        BuiltInEqualizerPresets.find(preferences.equalizerPresetId)?.name
+            ?: preferences.customEqualizerPresets.firstOrNull {
+                it.id == preferences.equalizerPresetId
+            }?.name
+            ?: BuiltInEqualizerPresets.all.first().name
+
+    private fun selectedPreset(preferences: PlaybackPreferences): EqualizerPreset =
+        BuiltInEqualizerPresets.find(preferences.equalizerPresetId)
+            ?: preferences.customEqualizerPresets.firstOrNull { it.id == preferences.equalizerPresetId }
+            ?: BuiltInEqualizerPresets.all.first()
+
+    private fun isPresetModified(preferences: PlaybackPreferences): Boolean {
+        val original = selectedPreset(preferences)
+        return preferences.equalizerGainsDb != original.gainsDb ||
+            preferences.equalizerPreampDb != original.preampDb
+    }
+
+    private fun resetEqualizer() {
+        val preset = selectedPreset(playbackPreferences.load())
+        updatePlaybackPreferences {
+            it.copy(equalizerGainsDb = preset.gainsDb, equalizerPreampDb = preset.preampDb)
+        }
+        rebuild()
+        scrollTo(equalizerScrollPosition)
+    }
+
+    private fun saveCurrentAsPreset(remainOnPresetPage: Boolean = false) {
+        showPresetNameDialog(
+            title = R.string.equalizer_save_as_preset,
+            onName = { name ->
+                val latest = playbackPreferences.load()
+                val preset = EqualizerPreset(
+                    id = UUID.randomUUID().toString(),
+                    name = name,
+                    gainsDb = latest.equalizerGainsDb,
+                    preampDb = latest.equalizerPreampDb,
+                )
+                playbackPreferences.save(latest.copy(
+                    equalizerPresetId = preset.id,
+                    customEqualizerPresets = latest.customEqualizerPresets + preset,
+                ))
+                editingPresetId = null
+                page = if (remainOnPresetPage) Page.PRESETS else Page.EQUALIZER
+                rebuild()
+                if (page == Page.EQUALIZER) scrollTo(equalizerScrollPosition)
+            },
+        )
+    }
+
+    private fun saveEditedPreset() {
+        val current = playbackPreferences.load()
+        val editId = editingPresetId ?: current.equalizerPresetId
+        val index = current.customEqualizerPresets.indexOfFirst { it.id == editId }
+        if (index < 0) {
+            editingPresetId = null
+            rebuild()
+            return
+        }
+        val presets = current.customEqualizerPresets.toMutableList()
+        presets[index] = presets[index].copy(
+            gainsDb = current.equalizerGainsDb,
+            preampDb = current.equalizerPreampDb,
+        )
+        playbackPreferences.save(current.copy(customEqualizerPresets = presets))
+        editingPresetId = null
+        rebuild()
+        scrollTo(equalizerScrollPosition)
+    }
+
+    private fun showPresetMenu(preset: EqualizerPreset, anchor: View) {
+        PopupMenu(context, anchor).apply {
+            menu.add(0, PRESET_EDIT, 0, R.string.equalizer_edit)
+            menu.add(0, PRESET_RENAME, 1, R.string.equalizer_rename)
+            menu.add(0, PRESET_DUPLICATE, 2, R.string.equalizer_duplicate)
+            menu.add(0, PRESET_DELETE, 3, R.string.equalizer_delete)
+            setOnMenuItemClickListener { item ->
+                when (item.itemId) {
+                    PRESET_EDIT -> editPreset(preset)
+                    PRESET_RENAME -> renamePreset(preset)
+                    PRESET_DUPLICATE -> duplicatePreset(preset)
+                    PRESET_DELETE -> deletePreset(preset)
+                }
+                true
+            }
+            show()
+        }
+    }
+
+    private fun editPreset(preset: EqualizerPreset) {
+        updatePlaybackPreferences {
+            it.copy(
+                equalizerPresetId = preset.id,
+                equalizerGainsDb = preset.gainsDb,
+                equalizerPreampDb = preset.preampDb,
+            )
+        }
+        editingPresetId = preset.id
+        page = Page.EQUALIZER
+        rebuild(animate = true)
+        scrollTo(equalizerScrollPosition)
+    }
+
+    private fun renamePreset(preset: EqualizerPreset) {
+        showPresetNameDialog(
+            title = R.string.equalizer_rename,
+            initialName = preset.name,
+            excludeId = preset.id,
+        ) { name ->
+            val current = playbackPreferences.load()
+            playbackPreferences.save(current.copy(
+                customEqualizerPresets = current.customEqualizerPresets.map {
+                    if (it.id == preset.id) it.copy(name = name) else it
+                },
+            ))
+            rebuild()
+        }
+    }
+
+    private fun duplicatePreset(preset: EqualizerPreset) {
+        showPresetNameDialog(
+            title = R.string.equalizer_duplicate,
+            initialName = context.getString(R.string.equalizer_copy_name, preset.name),
+        ) { name ->
+            val current = playbackPreferences.load()
+            val copy = preset.copy(id = UUID.randomUUID().toString(), name = name)
+            playbackPreferences.save(current.copy(customEqualizerPresets = current.customEqualizerPresets + copy))
+            rebuild()
+        }
+    }
+
+    private fun deletePreset(preset: EqualizerPreset) {
+        AlertDialog.Builder(context)
+            .setTitle(R.string.equalizer_delete_title)
+            .setMessage(context.getString(R.string.equalizer_delete_message, preset.name))
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.equalizer_delete) { _, _ ->
+                val current = playbackPreferences.load()
+                val active = current.equalizerPresetId == preset.id
+                val flat = BuiltInEqualizerPresets.all.first()
+                playbackPreferences.save(current.copy(
+                    equalizerPresetId = if (active) flat.id else current.equalizerPresetId,
+                    equalizerGainsDb = if (active) flat.gainsDb else current.equalizerGainsDb,
+                    equalizerPreampDb = if (active) flat.preampDb else current.equalizerPreampDb,
+                    customEqualizerPresets = current.customEqualizerPresets.filterNot { it.id == preset.id },
+                ))
+                if (editingPresetId == preset.id) editingPresetId = null
+                rebuild()
+            }
+            .show()
+    }
+
+    private fun showPresetNameDialog(
+        title: Int,
+        initialName: String = "",
+        excludeId: String? = null,
+        onName: (String) -> Unit,
+    ) {
+        val input = EditText(context).apply {
+            setSingleLine(true)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            setText(initialName)
+            setSelection(text.length)
+            hint = context.getString(R.string.equalizer_preset_name)
+        }
+        val dialog = AlertDialog.Builder(context)
+            .setTitle(title)
+            .setView(input)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.equalizer_save, null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val name = input.text.toString().trim()
+                when {
+                    name.isEmpty() -> input.error = context.getString(R.string.equalizer_name_required)
+                    isPresetNameTaken(name, excludeId) ->
+                        input.error = context.getString(R.string.equalizer_duplicate_name)
+                    else -> {
+                        dialog.dismiss()
+                        onName(name)
+                    }
+                }
+            }
+        }
+        dialog.show()
+    }
+
+    private fun isPresetNameTaken(name: String, excludeId: String?): Boolean {
+        val normalized = name.trim().lowercase(Locale.ROOT)
+        return BuiltInEqualizerPresets.all.any { it.name.lowercase(Locale.ROOT) == normalized } ||
+            playbackPreferences.load().customEqualizerPresets.any {
+                it.id != excludeId && it.name.trim().lowercase(Locale.ROOT) == normalized
+            }
+    }
+
+    private fun actionButton(title: Int, primary: Boolean, action: () -> Unit): View =
+        TextView(context).apply {
+            setText(title)
+            textSize = 12f
+            setTextColor(if (primary) Color.rgb(17, 17, 17) else ivory)
+            gravity = Gravity.CENTER
+            background = if (primary) rounded(champagne) else RippleDrawable(
+                ColorStateList.valueOf(0x33B5A484), rounded(context.getColor(R.color.settings_card)), rounded(-1),
+            )
+            isFocusable = true
+            isClickable = true
+            setOnClickListener { action() }
+        }
+
     private fun updatePlaybackPreferences(update: (PlaybackPreferences) -> PlaybackPreferences) {
         playbackPreferences.save(update(playbackPreferences.load()))
+    }
+
+    private fun updateEqualizerPreferences(update: (PlaybackPreferences) -> PlaybackPreferences) {
+        playbackPreferences.saveEqualizer(update(playbackPreferences.load()))
     }
 
     private fun playbackToggle(
