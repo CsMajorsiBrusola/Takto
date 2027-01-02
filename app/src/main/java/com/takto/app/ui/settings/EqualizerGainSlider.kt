@@ -23,7 +23,7 @@ internal class EqualizerGainSlider(
     private val champagne = context.getColor(R.color.player_champagne)
     private val ivory = context.getColor(R.color.takto_portrait_primary)
     private val rail = context.getColor(R.color.player_graphite)
-    private val trackWidth = dp(16f)
+    private val trackWidth = dp(12f)
     private val knobRadius = trackWidth / 2f
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     var gainDb: Float = quantize(initialGainDb)

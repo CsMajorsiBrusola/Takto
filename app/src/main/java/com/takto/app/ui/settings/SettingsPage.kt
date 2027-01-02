@@ -831,11 +831,11 @@ internal class SettingsPage(
             ) { open(Page.PRESETS) })
         }
         host.addView(controls, LinearLayout.LayoutParams(-1, -2).apply {
-            bottomMargin = dp(12)
+            bottomMargin = dp(6)
         })
 
         val bands = card().apply {
-            setPadding(dp(8), dp(12), dp(8), dp(12))
+            setPadding(dp(6), dp(8), dp(6), dp(8))
             addView(LinearLayout(context).apply {
                 gravity = Gravity.CENTER_VERTICAL
                 val labels = listOf(
@@ -857,48 +857,48 @@ internal class SettingsPage(
                 }
             })
         }
-        addLocalSection(host, R.string.equalizer_bands, bands)
+        addEqualizerSection(host, R.string.equalizer_bands, bands)
 
         val preamp = card().apply {
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(12), dp(10), dp(12), dp(12))
+            setPadding(dp(8), dp(6), dp(8), dp(6))
             addView(gainFader(
                 context.getString(R.string.equalizer_preamp),
                 settings.equalizerPreampDb,
-                faderHeight = dp(176),
+                faderHeight = dp(104),
             ) { gain ->
                 updateEqualizerPreferences { it.copy(equalizerPreampDb = gain) }
-            }, LinearLayout.LayoutParams(dp(112), -2))
+            }, LinearLayout.LayoutParams(dp(96), -2))
         }
-        addLocalSection(host, R.string.equalizer_preamp, preamp)
+        addEqualizerSection(host, R.string.equalizer_preamp, preamp)
 
         val actions = LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
             addView(actionButton(R.string.equalizer_reset, primary = false) {
                 resetEqualizer()
-            }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(5) })
+            }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(4) })
             if (settings.customEqualizerPresets.any { it.id == settings.equalizerPresetId }) {
                 addView(actionButton(R.string.equalizer_save_changes, primary = false) {
                     saveEditedPreset()
                 }, LinearLayout.LayoutParams(0, dp(48), 1f).apply {
-                    marginStart = dp(5)
-                    marginEnd = dp(5)
+                    marginStart = dp(4)
+                    marginEnd = dp(4)
                 })
             }
             addView(actionButton(R.string.equalizer_save_as_preset, primary = true) {
                 saveCurrentAsPreset()
-            }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(5) })
+            }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(4) })
         }
         host.addView(actions, LinearLayout.LayoutParams(-1, -2).apply {
-            topMargin = dp(8)
-            bottomMargin = dp(20)
+            topMargin = dp(2)
+            bottomMargin = dp(12)
         })
     }
 
     private fun gainFader(
         labelText: String,
         initialGain: Float,
-        faderHeight: Int = dp(160),
+        faderHeight: Int = dp(124),
         onChange: (Float) -> Unit,
     ): View = column().apply {
         gravity = Gravity.CENTER_HORIZONTAL
@@ -925,7 +925,7 @@ internal class SettingsPage(
         val preferences = playbackPreferences.load()
         val builtIns = card()
         BuiltInEqualizerPresets.all.forEach { preset ->
-            builtIns.append(presetRow(
+            builtIns.appendPresetRow(presetRow(
                 preset.name,
                 when {
                     preset.id != preferences.equalizerPresetId -> 0
@@ -936,17 +936,20 @@ internal class SettingsPage(
                 onClick = { selectPreset(preset) },
             ))
         }
-        addLocalSection(host, R.string.equalizer_builtin_presets, builtIns)
+        addEqualizerSection(host, R.string.equalizer_builtin_presets, builtIns)
 
-        val custom = card()
         if (preferences.customEqualizerPresets.isEmpty()) {
-            custom.addView(note(R.string.equalizer_no_custom_presets))
+            val empty = label(R.string.equalizer_no_custom_presets, 13f, secondary).apply {
+                setPadding(dp(4), dp(4), dp(4), dp(4))
+            }
+            addEqualizerSection(host, R.string.equalizer_my_presets, empty)
         } else {
+            val custom = card()
             preferences.customEqualizerPresets.forEach { preset ->
-                custom.append(presetRow(
+                custom.appendPresetRow(presetRow(
                     preset.name,
                     when {
-                        preset.id != preferences.equalizerPresetId -> R.string.equalizer_custom_preset
+                        preset.id != preferences.equalizerPresetId -> 0
                         isPresetModified(preferences) -> R.string.equalizer_selected_modified
                         else -> R.string.equalizer_selected
                     },
@@ -955,8 +958,8 @@ internal class SettingsPage(
                     menuPreset = preset,
                 ))
             }
+            addEqualizerSection(host, R.string.equalizer_my_presets, custom)
         }
-        addLocalSection(host, R.string.equalizer_my_presets, custom)
     }
 
     private fun presetRow(
@@ -967,8 +970,8 @@ internal class SettingsPage(
         menuPreset: EqualizerPreset? = null,
     ): View = LinearLayout(context).apply {
         gravity = Gravity.CENTER_VERTICAL
-        minimumHeight = dp(56)
-        setPadding(dp(16), dp(6), dp(8), dp(6))
+        minimumHeight = dp(50)
+        setPadding(dp(16), dp(4), dp(8), dp(4))
         background = ripple()
         isFocusable = true
         isClickable = true
@@ -988,6 +991,16 @@ internal class SettingsPage(
         } else if (selected) {
             addView(icon(R.drawable.ic_takto_check), LinearLayout.LayoutParams(dp(20), dp(20)))
         }
+    }
+
+    private fun LinearLayout.appendPresetRow(row: View) {
+        if (childCount != 0) addView(View(context).apply {
+            setBackgroundColor(0x33B5A484)
+        }, LinearLayout.LayoutParams(-1, dp(1)).apply {
+            marginStart = dp(16)
+            marginEnd = dp(16)
+        })
+        addView(row)
     }
 
     private fun selectPreset(preset: EqualizerPreset) {
@@ -1206,8 +1219,10 @@ internal class SettingsPage(
             textSize = 12f
             setTextColor(if (primary) Color.rgb(17, 17, 17) else ivory)
             gravity = Gravity.CENTER
-            background = if (primary) rounded(champagne) else RippleDrawable(
-                ColorStateList.valueOf(0x33B5A484), rounded(context.getColor(R.color.settings_card)), rounded(-1),
+            background = if (primary) rounded(champagne, 12) else RippleDrawable(
+                ColorStateList.valueOf(0x33B5A484),
+                rounded(context.getColor(R.color.settings_card), 12),
+                rounded(-1, 12),
             )
             isFocusable = true
             isClickable = true
@@ -1317,6 +1332,22 @@ internal class SettingsPage(
             marginStart = dp(4)
             marginEnd = dp(4)
             bottomMargin = dp(12)
+        })
+    }
+
+    private fun addEqualizerSection(host: LinearLayout, title: Int, content: View) {
+        host.addView(label(title, 12f, champagne).apply {
+            typeface = android.graphics.Typeface.create(
+                "sans-serif-medium", android.graphics.Typeface.NORMAL,
+            )
+            letterSpacing = .04f
+            setPadding(dp(4), dp(4), 0, dp(4))
+            if (android.os.Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
+        }, LinearLayout.LayoutParams(-1, -2))
+        host.addView(content, LinearLayout.LayoutParams(-1, -2).apply {
+            marginStart = dp(4)
+            marginEnd = dp(4)
+            bottomMargin = dp(8)
         })
     }
 
@@ -1647,8 +1678,8 @@ internal class SettingsPage(
         requestFocus()
     }
 
-    private fun rounded(color: Int) = GradientDrawable().apply {
-        cornerRadius = dp(16).toFloat()
+    private fun rounded(color: Int, radiusDp: Int = 16) = GradientDrawable().apply {
+        cornerRadius = dp(radiusDp).toFloat()
         setColor(color)
     }
 
