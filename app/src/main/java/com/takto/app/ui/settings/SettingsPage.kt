@@ -86,7 +86,7 @@ internal class SettingsPage(
     private enum class Page(val title: Int, val icon: Int) {
         PLAYBACK(R.string.settings_playback, R.drawable.ic_player_next),
         EQUALIZER(R.string.settings_equalizer, R.drawable.ic_player_sound),
-        PRESETS(R.string.equalizer_presets, R.drawable.ic_player_sound),
+        PRESETS(R.string.equalizer_presets, R.drawable.ic_playlist_music),
         LOCAL(R.string.settings_local_music, R.drawable.ic_settings_music),
         APPEARANCE(R.string.settings_appearance, R.drawable.ic_settings_palette),
         ABOUT(R.string.settings_about, R.drawable.ic_settings_info),
@@ -821,7 +821,7 @@ internal class SettingsPage(
             })
             append(row(
                 R.string.equalizer_presets,
-                R.drawable.ic_player_sound,
+                R.drawable.ic_playlist_music,
                 subtitle = R.string.settings_off,
                 onSubtitle = {
                     it.text = if (isPresetModified(settings)) {
