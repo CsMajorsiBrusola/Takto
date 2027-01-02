@@ -1,11 +1,14 @@
 package com.takto.app.playback
 
 import androidx.media3.common.C
+import androidx.media3.common.audio.AudioProcessingPipeline
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.util.UnstableApi
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.google.common.collect.ImmutableList
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -77,6 +80,30 @@ class EqualizerPlaybackTest {
             maximumMagnitude = maxOf(maximumMagnitude, kotlin.math.abs(limited.getShort().toInt()))
         }
         assertTrue(maximumMagnitude < Short.MAX_VALUE)
+    }
+
+    @Test
+    fun disabledProcessorHandlesEmptyBufferAndAudioProcessingPipeline() {
+        val processor = BuiltInEqualizerProcessor().apply {
+            update(PlaybackPreferences(equalizerEnabled = false))
+        }
+        val pipeline = AudioProcessingPipeline(ImmutableList.of(processor))
+        val format = AudioProcessor.AudioFormat(48_000, 1, C.ENCODING_PCM_16BIT)
+        pipeline.configure(format)
+        pipeline.flush(AudioProcessor.StreamMetadata.DEFAULT)
+        assertTrue(pipeline.isOperational)
+        assertFalse(pipeline.getOutput().hasRemaining())
+
+        val source = sinePcm(amplitude = 0.25, count = 480, frequency = 1000.0)
+        val input = source.duplicate().order(ByteOrder.nativeOrder())
+        pipeline.queueInput(input)
+        assertFalse(input.hasRemaining())
+        assertEquals(source.remaining(), pipeline.getOutput().remaining())
+
+        pipeline.reset()
+        pipeline.configure(format)
+        pipeline.flush(AudioProcessor.StreamMetadata.DEFAULT)
+        assertFalse(pipeline.getOutput().hasRemaining())
     }
 
     private fun process(preferences: PlaybackPreferences, input: ByteBuffer): ByteBuffer {

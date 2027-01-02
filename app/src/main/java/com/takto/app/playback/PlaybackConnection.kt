@@ -326,12 +326,18 @@ internal class PlaybackConnection(private val context: Context) {
         if (player.isCommandAvailable(Player.COMMAND_SET_SHUFFLE_MODE)) setShuffleMode(!player.shuffleModeEnabled)
     }
 
-    private fun setShuffleMode(enabled: Boolean) {
+    fun setShuffleMode(enabled: Boolean) {
         val player = controller ?: return
-        if (!player.availableSessionCommands.contains(PlaybackService.SHUFFLE_COMMAND)) return
+        if (!player.isCommandAvailable(Player.COMMAND_SET_SHUFFLE_MODE) ||
+            !player.availableSessionCommands.contains(PlaybackService.SHUFFLE_COMMAND)
+        ) return
         player.sendCustomCommand(PlaybackService.SHUFFLE_COMMAND, Bundle().apply {
             putBoolean(PlaybackService.SHUFFLE_ENABLED, enabled)
         })
+    }
+
+    fun setRepeatMode(mode: Int) = runCommand(Player.COMMAND_SET_REPEAT_MODE) {
+        repeatMode = mode
     }
 
     fun cycleRepeat() = runCommand(Player.COMMAND_SET_REPEAT_MODE) {

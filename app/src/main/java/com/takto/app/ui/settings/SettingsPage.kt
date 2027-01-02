@@ -7,7 +7,6 @@ import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
-import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.net.Uri
@@ -48,6 +47,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.Player
 import com.takto.app.BuildConfig
 import com.takto.app.R
+import com.takto.app.TaktoPortraitSeekBar
 import com.takto.app.databinding.SearchInputBinding
 import com.takto.app.library.CollapsibleHeader
 import com.takto.app.library.LocalMusicPreferences
@@ -59,12 +59,14 @@ import com.takto.app.playback.PlaybackPreferencesStore
 import com.takto.app.playback.PlaybackState
 import com.takto.app.ui.personalization.PreferredNameDialog
 import com.takto.app.ui.pillAnimationsEnabled
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.util.Locale
 import java.util.UUID
 import kotlin.math.roundToInt
+import androidx.core.graphics.drawable.toDrawable
+import androidx.core.view.isNotEmpty
+import androidx.core.net.toUri
+import androidx.core.view.isEmpty
 
 internal class SettingsPage(
     context: Context,
@@ -157,6 +159,9 @@ internal class SettingsPage(
     private var permissionStatus: TextView? = null
     private var shuffleStatus: TextView? = null
     private var repeatStatus: TextView? = null
+    private var shuffleToggle: TaktoSwitch? = null
+    private var repeatToggle: TaktoSwitch? = null
+    private var renderingPlayback = false
     private var results: LinearLayout? = null
     private var screen: FrameLayout? = null
     private var widthForLayout = 0
@@ -212,20 +217,32 @@ internal class SettingsPage(
     }
 
     fun renderPlayback(state: PlaybackState) {
-        shuffleStatus?.setText(if (state.shuffleEnabled) R.string.settings_on else R.string.settings_off)
-        repeatStatus?.setText(when (state.repeatMode) {
-            Player.REPEAT_MODE_ONE -> R.string.settings_repeat_one
-            Player.REPEAT_MODE_ALL -> R.string.settings_repeat_all
-            else -> R.string.settings_off
-        })
-        updatePlaybackRow(R.id.settings_shuffle_row, state.canShuffle)
-        updatePlaybackRow(R.id.settings_repeat_row, state.canRepeat)
+        renderingPlayback = true
+        try {
+            shuffleStatus?.setText(if (state.shuffleEnabled) R.string.settings_on else R.string.settings_off)
+            repeatStatus?.setText(when (state.repeatMode) {
+                Player.REPEAT_MODE_ONE -> R.string.settings_repeat_one
+                Player.REPEAT_MODE_ALL -> R.string.settings_repeat_all
+                else -> R.string.settings_off
+            })
+            shuffleToggle?.isChecked = state.shuffleEnabled
+            repeatToggle?.isChecked = state.repeatMode != Player.REPEAT_MODE_OFF
+            updatePlaybackRow(R.id.settings_shuffle_row, state.canShuffle, shuffleToggle)
+            updatePlaybackRow(R.id.settings_repeat_row, state.canRepeat, repeatToggle)
+        } finally {
+            renderingPlayback = false
+        }
     }
 
-    private fun updatePlaybackRow(id: Int, enabled: Boolean) {
+    private fun updatePlaybackRow(id: Int, enabled: Boolean, toggle: TaktoSwitch? = null) {
         findViewById<View>(id)?.apply {
             isEnabled = enabled
             alpha = if (enabled) 1f else 0.55f
+        }
+        toggle?.apply {
+            isEnabled = enabled
+            isClickable = enabled
+            isFocusable = enabled
         }
     }
 
@@ -299,7 +316,7 @@ internal class SettingsPage(
     }
 
     private fun rebuild(animate: Boolean = false) {
-        scroll?.setOnScrollChangeListener(null as View.OnScrollChangeListener?)
+        scroll?.setOnScrollChangeListener(null as OnScrollChangeListener?)
         headerCollapse?.reset()
         (appearance.parent as? ViewGroup)?.removeView(appearance)
         removeAllViews()
@@ -307,6 +324,8 @@ internal class SettingsPage(
         permissionStatus = null
         shuffleStatus = null
         repeatStatus = null
+        shuffleToggle = null
+        repeatToggle = null
         results = null
         val frame = FrameLayout(context)
         screen = frame
@@ -336,14 +355,14 @@ internal class SettingsPage(
         val legalPage = selected == Page.PRIVACY || selected == Page.TERMS
         val titleResource = licenseDocument?.title ?: selected?.title ?: R.string.nav_settings
         title.addView(label(titleResource, if (legalPage) 20f else 28f).apply {
-            typeface = if (legalPage) android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
-            else android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
+            typeface = if (legalPage) Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            else Typeface.create("sans-serif", Typeface.BOLD)
             if (android.os.Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
         }, LinearLayout.LayoutParams(0, -2, 1f))
         if (selected == Page.PRESETS) {
             title.addView(icon(R.drawable.ic_playlist_plus).apply {
                 contentDescription = context.getString(R.string.equalizer_add_preset)
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+                importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
                 background = ripple()
                 isFocusable = true
                 setOnClickListener { saveCurrentAsPreset(remainOnPresetPage = true) }
@@ -382,7 +401,9 @@ internal class SettingsPage(
                     0,
                 )
             }
-            scroller.addView(content, FrameLayout.LayoutParams(-1, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+            scroller.addView(content,
+                LayoutParams(-1, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL)
+            )
             if (selected == Page.PRIVACY || selected == Page.TERMS) {
                 content.addView(legalDocument(
                     if (selected == Page.PRIVACY) R.raw.privacy_policy else R.raw.terms_and_conditions,
@@ -398,7 +419,7 @@ internal class SettingsPage(
             appearance.isVisible = true
         }
         equalizerFooter?.let { footer ->
-            frame.addView(footer, FrameLayout.LayoutParams(-1, dp(57), Gravity.BOTTOM))
+            frame.addView(footer, LayoutParams(-1, dp(57), Gravity.BOTTOM))
         }
         frame.addView(heading, LayoutParams(-1, -2, Gravity.TOP))
         applyContentWidth()
@@ -479,7 +500,7 @@ internal class SettingsPage(
 
     private fun group(host: LinearLayout, heading: Int, entries: List<Page>) {
         host.addView(label(heading, 12f, champagne).apply {
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             letterSpacing = .08f
             setPadding(dp(4), 0, 0, dp(8))
             if (android.os.Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
@@ -512,21 +533,21 @@ internal class SettingsPage(
         val host = card()
         host.append(playbackToggle(
             R.string.settings_fast_scroll, 0, R.drawable.ic_library_mode_list,
-            preferences.fastScroll, View.NO_ID,
+            preferences.fastScroll, NO_ID,
         ) { enabled ->
             preferences = loadLocalPreferences().copy(fastScroll = enabled)
             saveLocalPreference(preferences)
         })
         host.append(playbackToggle(
             R.string.settings_ignore_articles, 0, R.drawable.ic_player_cassette,
-            preferences.ignoreLeadingArticles, View.NO_ID,
+            preferences.ignoreLeadingArticles, NO_ID,
         ) { enabled ->
             preferences = loadLocalPreferences().copy(ignoreLeadingArticles = enabled)
             saveLocalPreference(preferences)
         })
         host.append(playbackToggle(
             R.string.settings_filter_non_music, 0, R.drawable.ic_settings_music,
-            preferences.filterNonMusic, View.NO_ID,
+            preferences.filterNonMusic, NO_ID,
         ) { enabled ->
             preferences = loadLocalPreferences().copy(filterNonMusic = enabled)
             saveLocalPreference(preferences)
@@ -702,7 +723,7 @@ internal class SettingsPage(
             val text = paragraph.joinToString(" ") { it.first }
             val isNumberedHeading = text.matches(Regex("""\d+\.\s+[A-Z].*"""))
             val isUppercaseHeading = text.length < 120 && text.any { it.isLetter() } &&
-                    text == text.uppercase(java.util.Locale.ROOT)
+                    text == text.uppercase(Locale.ROOT)
             val isAppendixHeading = text.startsWith("APPENDIX:")
             val isHeading = isNumberedHeading || isUppercaseHeading || isAppendixHeading
             val clause = Regex("""^(?:\([a-z]\)|\([ivx]+\)|\d+\))""", RegexOption.IGNORE_CASE)
@@ -712,8 +733,8 @@ internal class SettingsPage(
                 textSize = if (isHeading) 14f else 13f
                 setTextColor(if (isHeading || clause != null) champagne else ivory)
                 if (isHeading) {
-                    typeface = android.graphics.Typeface.create(
-                        "sans-serif-medium", android.graphics.Typeface.NORMAL,
+                    typeface = Typeface.create(
+                        "sans-serif-medium", Typeface.NORMAL,
                     )
                     setPadding(0, dp(12), 0, dp(5))
                     if (android.os.Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
@@ -721,7 +742,7 @@ internal class SettingsPage(
                     if (clause != null) {
                         this.text = android.text.SpannableString(text).apply {
                             setSpan(
-                                android.text.style.StyleSpan(android.graphics.Typeface.BOLD),
+                                android.text.style.StyleSpan(Typeface.BOLD),
                                 0,
                                 clause,
                                 Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
@@ -774,15 +795,29 @@ internal class SettingsPage(
                 settings.fadeDurationSeconds, 10, 1, R.id.settings_fade_duration_row,
             ) { seconds -> updatePlaybackPreferences { it.copy(fadeDurationSeconds = seconds) } })
         }
+        val playbackState = playback.state.value
         val behavior = card().apply {
             append(note(R.string.settings_session, R.string.settings_session_summary)
                 .apply { id = R.id.settings_session_row })
-            append(row(R.string.settings_shuffle, R.drawable.ic_player_shuffle,
-                subtitle = R.string.settings_off, onSubtitle = { shuffleStatus = it },
-                action = playback::toggleShuffle).apply { id = R.id.settings_shuffle_row })
-            append(row(R.string.settings_repeat, R.drawable.ic_player_repeat,
-                subtitle = R.string.settings_off, onSubtitle = { repeatStatus = it },
-                action = playback::cycleRepeat).apply { id = R.id.settings_repeat_row })
+            append(playbackToggle(
+                R.string.settings_shuffle, R.string.settings_off,
+                R.drawable.ic_player_shuffle, playbackState.shuffleEnabled, R.id.settings_shuffle_row,
+                onSummary = { shuffleStatus = it },
+                onToggle = { shuffleToggle = it },
+            ) { enabled ->
+                if (!renderingPlayback) playback.setShuffleMode(enabled)
+            })
+            append(playbackToggle(
+                R.string.settings_repeat, R.string.settings_off,
+                R.drawable.ic_player_repeat, playbackState.repeatMode != Player.REPEAT_MODE_OFF,
+                R.id.settings_repeat_row,
+                onSummary = { repeatStatus = it },
+                onToggle = { repeatToggle = it },
+            ) { enabled ->
+                if (!renderingPlayback) {
+                    playback.setRepeatMode(if (enabled) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF)
+                }
+            })
             append(playbackToggle(
                 R.string.settings_shuffle_reset, R.string.settings_shuffle_reset_summary,
                 R.drawable.ic_player_shuffle, settings.shuffleReset, R.id.settings_shuffle_reset_row,
@@ -824,7 +859,7 @@ internal class SettingsPage(
                 R.string.equalizer_enable_summary,
                 R.drawable.ic_player_sound,
                 settings.equalizerEnabled,
-                View.NO_ID,
+                NO_ID,
             ) { enabled ->
                 updateEqualizerPreferences { it.copy(equalizerEnabled = enabled) }
             })
@@ -891,8 +926,8 @@ internal class SettingsPage(
                 isHorizontalScrollBarEnabled = false
                 isSmoothScrollingEnabled = true
                 clipToPadding = false
-                overScrollMode = View.OVER_SCROLL_NEVER
-                addView(bandColumns, FrameLayout.LayoutParams(-2, -2))
+                overScrollMode = OVER_SCROLL_NEVER
+                addView(bandColumns, LayoutParams(-2, -2))
             }
             addView(bandScroll, LinearLayout.LayoutParams(0, -2, 1f))
         }
@@ -1054,7 +1089,7 @@ internal class SettingsPage(
         if (menuPreset != null) {
             addView(icon(R.drawable.ic_player_more).apply {
                 contentDescription = context.getString(R.string.equalizer_preset_actions, name)
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+                importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
                 background = ripple()
                 isFocusable = true
                 setOnClickListener { showPresetMenu(menuPreset, this) }
@@ -1065,7 +1100,7 @@ internal class SettingsPage(
     }
 
     private fun LinearLayout.appendPresetRow(row: View) {
-        if (childCount != 0) addView(View(context).apply {
+        if (isNotEmpty()) addView(View(context).apply {
             setBackgroundColor(0x33B5A484)
         }, LinearLayout.LayoutParams(-1, dp(1)).apply {
             marginStart = dp(16)
@@ -1307,15 +1342,16 @@ internal class SettingsPage(
             addView(content)
         }
         val dialog = AlertDialog.Builder(context, R.style.CollectionDialog)
-            .setView(dialogScroll, 0, 0, 0, 0)
-            .create()
+            .create().apply {
+                setView(dialogScroll, 0, 0, 0, 0)
+            }
         val dialogWidth = minOf(
             context.resources.displayMetrics.widthPixels - dp(32),
             dp(480),
         ).coerceAtLeast(dp(280))
         dialog.setOnShowListener {
             dialog.window?.apply {
-                setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+                setBackgroundDrawable(Color.TRANSPARENT.toDrawable())
                 setLayout(dialogWidth, WindowManager.LayoutParams.WRAP_CONTENT)
                 setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
                     WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
@@ -1415,9 +1451,11 @@ internal class SettingsPage(
         drawable: Int,
         checked: Boolean,
         id: Int,
+        onSummary: ((TextView) -> Unit)? = null,
+        onToggle: ((TaktoSwitch) -> Unit)? = null,
         onChange: (Boolean) -> Unit,
     ) = LinearLayout(context).apply {
-        if (id != View.NO_ID) this.id = id
+        if (id != NO_ID) this.id = id
         gravity = Gravity.CENTER_VERTICAL
         minimumHeight = dp(if (summary != 0) 64 else 56)
         setPadding(dp(12), dp(7), dp(12), dp(7))
@@ -1427,7 +1465,11 @@ internal class SettingsPage(
         addView(icon(drawable), LinearLayout.LayoutParams(dp(28), dp(28)))
         addView(column().apply {
             addView(label(title, 13f))
-            if (summary != 0) addView(label(summary, 11f, secondary))
+            if (summary != 0) {
+                val summaryView = label(summary, 11f, secondary)
+                onSummary?.invoke(summaryView)
+                addView(summaryView)
+            }
         }, LinearLayout.LayoutParams(0, -2, 1f).apply {
             marginStart = dp(12)
             marginEnd = dp(8)
@@ -1436,8 +1478,11 @@ internal class SettingsPage(
             isChecked = checked
             setOnCheckedChangeListener { _, value -> onChange(value) }
         }
+        onToggle?.invoke(toggle)
         addView(toggle)
-        setOnClickListener { toggle.isChecked = !toggle.isChecked }
+        setOnClickListener {
+            if (isEnabled && toggle.isEnabled) toggle.isChecked = !toggle.isChecked
+        }
     }
 
     private fun playbackSlider(
@@ -1458,7 +1503,13 @@ internal class SettingsPage(
             }
         }
         render(initialSeconds)
-        val slider = SeekBar(context).apply {
+        val container = column().apply {
+            this.id = id
+            setPadding(dp(12), dp(8), dp(12), dp(6))
+        }
+        val slider = (LayoutInflater.from(context)
+            .inflate(R.layout.settings_playback_seekbar, container, false) as TaktoPortraitSeekBar).apply {
+            contentDescription = context.getString(title)
             max = maximumSeconds / stepSeconds
             progress = initialSeconds / stepSeconds
             progressTintList = ColorStateList.valueOf(champagne)
@@ -1475,9 +1526,7 @@ internal class SettingsPage(
                 override fun onStopTrackingTouch(bar: SeekBar) = Unit
             })
         }
-        return column().apply {
-            this.id = id
-            setPadding(dp(12), dp(8), dp(12), dp(6))
+        return container.apply {
             addView(LinearLayout(context).apply {
                 gravity = Gravity.CENTER_VERTICAL
                 addView(icon(drawable), LinearLayout.LayoutParams(dp(28), dp(28)))
@@ -1493,8 +1542,8 @@ internal class SettingsPage(
 
     private fun addLocalSection(host: LinearLayout, title: Int, content: View) {
         host.addView(label(title, 12f, champagne).apply {
-            typeface = android.graphics.Typeface.create(
-                "sans-serif-medium", android.graphics.Typeface.NORMAL,
+            typeface = Typeface.create(
+                "sans-serif-medium", Typeface.NORMAL,
             )
             letterSpacing = .04f
             setPadding(dp(4), dp(8), 0, dp(6))
@@ -1509,8 +1558,8 @@ internal class SettingsPage(
 
     private fun addEqualizerSection(host: LinearLayout, title: Int, content: View) {
         host.addView(label(title, 12f, champagne).apply {
-            typeface = android.graphics.Typeface.create(
-                "sans-serif-medium", android.graphics.Typeface.NORMAL,
+            typeface = Typeface.create(
+                "sans-serif-medium", Typeface.NORMAL,
             )
             letterSpacing = .04f
             setPadding(dp(4), dp(4), 0, dp(4))
@@ -1541,7 +1590,7 @@ internal class SettingsPage(
         val brand = TextView(context).apply {
             setText(R.string.settings_brand)
             textSize = 30f
-            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             setTextColor(ivory)
             gravity = Gravity.CENTER
         }
@@ -1560,7 +1609,7 @@ internal class SettingsPage(
             addView(creditsLink(R.string.settings_credits_username, 16f) {
                 context.startActivity(Intent(
                     Intent.ACTION_VIEW,
-                    Uri.parse("https://github.com/${context.getString(R.string.settings_credits_username)}"),
+                    "https://github.com/${context.getString(R.string.settings_credits_username)}".toUri(),
                 ))
             })
             addView(creditsText(R.string.settings_credits_developer_role, secondary = true))
@@ -1598,7 +1647,7 @@ internal class SettingsPage(
             setPadding(dp(4), dp(18), dp(4), dp(16))
             addView(ImageView(context).apply {
                 setImageResource(R.drawable.song_action_liked)
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
             }, LinearLayout.LayoutParams(dp(20), dp(20)))
             addView(TextView(context).apply {
                 setText(R.string.settings_credits_closing)
@@ -1619,7 +1668,7 @@ internal class SettingsPage(
     private fun creditsSection(title: Int, content: LinearLayout.() -> Unit) = column().apply {
         setPadding(dp(4), dp(14), dp(4), dp(14))
         addView(label(title, 11f, champagne).apply {
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             letterSpacing = .08f
             setPadding(0, 0, 0, dp(8))
         })
@@ -1634,7 +1683,7 @@ internal class SettingsPage(
         setText(text)
         textSize = if (strong) 16f else 13f
         setTextColor(if (secondary) context.getColor(R.color.takto_portrait_secondary) else ivory)
-        if (strong) typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+        if (strong) typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         setLineSpacing(dp(2).toFloat(), 1f)
     }
 
@@ -1663,7 +1712,8 @@ internal class SettingsPage(
             append(context.getString(R.string.settings_footer_app_version, BuildConfig.VERSION_NAME))
             append("  ·  ")
             appendFooterLink(this, R.string.settings_footer_github) {
-                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/CsMajorsiBrusola/Takto")))
+                context.startActivity(Intent(Intent.ACTION_VIEW,
+                    "https://github.com/CsMajorsiBrusola/Takto".toUri()))
             }
             append("  ·  ")
             appendFooterLink(this, R.string.settings_footer_credits) { open(Page.CREDITS) }
@@ -1725,7 +1775,7 @@ internal class SettingsPage(
 
     private fun disclosureChildChevron(view: View): View? {
         val group = view as? ViewGroup ?: return null
-        if (group.childCount == 0) return null
+        if (group.isEmpty()) return null
         return group.getChildAt(group.childCount - 1)
     }
 
@@ -1754,7 +1804,7 @@ internal class SettingsPage(
 
     private fun note(title: Int, body: Int = 0) = column().apply {
         setPadding(dp(16), dp(14), dp(16), dp(14))
-        addView(label(title, 14f).apply { setTypeface(typeface, android.graphics.Typeface.BOLD) })
+        addView(label(title, 14f).apply { setTypeface(typeface, Typeface.BOLD) })
         if (body != 0) addView(label(body, 12f, champagne).apply {
             setLineSpacing(dp(3).toFloat(), 1f)
             setPadding(0, dp(4), 0, 0)
@@ -1768,10 +1818,10 @@ internal class SettingsPage(
             val text = line.trim()
             if (text.isEmpty() || text == "---" || text == "* * *") return@forEach
             val heading = text.startsWith("##")
-            if (text.startsWith("# ") || text == "---" || text == "* * *") return@forEach
+            if (text.startsWith("# ")) return@forEach
             val content = text.trimStart('#').trim().removePrefix("- ")
                 .replace("**", "").replace("*", "")
-            if (heading && childCount > 0) {
+            if (heading && isNotEmpty()) {
                 addView(View(context).apply {
                     setBackgroundColor(0x44B5A484)
                 }, LinearLayout.LayoutParams(-1, dp(1)).apply {
@@ -1783,7 +1833,7 @@ internal class SettingsPage(
                 textSize = if (heading) 15f else 14f
                 setTextColor(if (heading) champagne else ivory)
                 if (heading) {
-                    typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+                    typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                     setPadding(0, dp(8), 0, dp(8))
                 } else {
                     TextViewCompat.setLineHeight(this, TypedValue.applyDimension(
@@ -1813,7 +1863,7 @@ internal class SettingsPage(
     }
 
     private fun LinearLayout.append(row: View) {
-        if (childCount != 0) addView(View(context).apply {
+        if (isNotEmpty()) addView(View(context).apply {
             setBackgroundColor(0x33B5A484)
         }, LinearLayout.LayoutParams(-1, dp(1)).apply { marginStart = dp(44) })
         addView(row)
@@ -1825,7 +1875,7 @@ internal class SettingsPage(
             maxOf(clearance, if (page == null) keyboardOverlap else 0)
         }
         scroll?.let { scroller ->
-            (scroller.layoutParams as? FrameLayout.LayoutParams)?.let { params ->
+            (scroller.layoutParams as? LayoutParams)?.let { params ->
                 val footerSpace = if (hasEqualizerFooter) dp(57) + clearance else 0
                 if (params.bottomMargin != footerSpace) {
                     params.bottomMargin = footerSpace
@@ -1842,7 +1892,7 @@ internal class SettingsPage(
             }
         }
         equalizerFooter?.let { footer ->
-            (footer.layoutParams as? FrameLayout.LayoutParams)?.let { params ->
+            (footer.layoutParams as? LayoutParams)?.let { params ->
                 if (params.bottomMargin != clearance) {
                     params.bottomMargin = clearance
                     footer.layoutParams = params

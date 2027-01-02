@@ -52,6 +52,7 @@ internal class BuiltInEqualizerProcessor : BaseAudioProcessor() {
 
     override fun queueInput(inputBuffer: ByteBuffer) {
         val inputSize = inputBuffer.remaining()
+        if (inputSize == 0) return
         val output = replaceOutputBuffer(inputSize)
         val current = configuration
         if (current !== appliedConfiguration) {
