@@ -94,7 +94,7 @@ internal class EqualizerGainSlider(
 
     override fun performAccessibilityAction(action: Int, arguments: Bundle?): Boolean {
         when (action) {
-            AccessibilityNodeInfo.ACTION_SET_PROGRESS -> {
+            AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id -> {
                 val value = arguments?.getFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE)
                     ?: return false
                 setGain(value, notify = true)
