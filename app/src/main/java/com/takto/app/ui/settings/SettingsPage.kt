@@ -838,7 +838,7 @@ internal class SettingsPage(
             ) { open(Page.PRESETS) })
         }
         host.addView(controls, LinearLayout.LayoutParams(-1, -2).apply {
-            bottomMargin = dp(6)
+            bottomMargin = dp(18)
         })
 
         val equalizerFaders = LinearLayout(context).apply {
@@ -850,14 +850,14 @@ internal class SettingsPage(
                 accessibilityLabel = context.getString(R.string.equalizer_preamp),
             ) { gain ->
                 updateEqualizerPreferences { it.copy(equalizerPreampDb = gain) }
-            }, LinearLayout.LayoutParams(dp(56), -2))
+            }, LinearLayout.LayoutParams(dp(64), -2))
             addView(View(context).apply {
                 setBackgroundColor(ColorUtils.setAlphaComponent(
                     context.getColor(R.color.player_graphite), 128,
                 ))
-            }, LinearLayout.LayoutParams(dp(1), dp(174)).apply {
-                marginStart = dp(8)
-                marginEnd = dp(8)
+            }, LinearLayout.LayoutParams(dp(1), dp(212)).apply {
+                marginStart = dp(10)
+                marginEnd = dp(10)
             })
             val labels = listOf(
                 "31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k",
@@ -880,8 +880,8 @@ internal class SettingsPage(
                             gains[index] = gain
                             preferences.copy(equalizerGainsDb = gains)
                         }
-                    }, LinearLayout.LayoutParams(dp(56), -2).apply {
-                        marginEnd = dp(4)
+                    }, LinearLayout.LayoutParams(dp(64), -2).apply {
+                        marginEnd = dp(8)
                     })
                 }
             }
@@ -894,7 +894,7 @@ internal class SettingsPage(
             }
             addView(bandScroll, LinearLayout.LayoutParams(0, -2, 1f))
         }
-        addEqualizerSection(host, R.string.equalizer_bands, equalizerFaders)
+        addEqualizerBandsSection(host, R.string.equalizer_bands, equalizerFaders)
 
         val actions = LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
@@ -910,8 +910,8 @@ internal class SettingsPage(
             }
         }
         host.addView(actions, LinearLayout.LayoutParams(-1, -2).apply {
-            topMargin = dp(8)
-            bottomMargin = dp(8)
+            topMargin = dp(16)
+            bottomMargin = dp(16)
         })
         equalizerFooter = equalizerSaveFooter()
     }
@@ -919,31 +919,31 @@ internal class SettingsPage(
     private fun gainFader(
         labelText: String,
         initialGain: Float,
-        faderHeight: Int = dp(124),
+        faderHeight: Int = dp(156),
         accessibilityLabel: String = labelText,
         onChange: (Float) -> Unit,
     ): View = column().apply {
         gravity = Gravity.CENTER_HORIZONTAL
-        val value = label(0, 10f, ivory).apply {
+        val value = label(0, 12f, ivory).apply {
             text = gainReadout(initialGain)
             gravity = Gravity.CENTER
             maxLines = 1
             includeFontPadding = false
             typeface = Typeface.MONOSPACE
         }
-        addView(value, LinearLayout.LayoutParams(-1, dp(20)))
+        addView(value, LinearLayout.LayoutParams(-1, dp(22)))
         addView(EqualizerGainSlider(context, accessibilityLabel, initialGain) { gain ->
             value.text = gainReadout(gain)
             onChange(gain)
         }, LinearLayout.LayoutParams(-1, faderHeight))
-        addView(label(0, 8f, ivory).apply {
+        addView(label(0, 10f, ivory).apply {
             text = labelText
             gravity = Gravity.CENTER
             maxLines = 2
             setLineSpacing(0f, .9f)
             includeFontPadding = false
             contentDescription = accessibilityLabel
-        }, LinearLayout.LayoutParams(-1, dp(30)))
+        }, LinearLayout.LayoutParams(-1, dp(34)))
     }
 
     private fun gainReadout(value: Float): String {
@@ -1417,6 +1417,20 @@ internal class SettingsPage(
             marginStart = dp(4)
             marginEnd = dp(4)
             bottomMargin = dp(8)
+        })
+    }
+
+    private fun addEqualizerBandsSection(host: LinearLayout, title: Int, content: View) {
+        host.addView(label(title, 12f, champagne).apply {
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            letterSpacing = .08f
+            setPadding(dp(4), dp(12), 0, dp(10))
+            if (android.os.Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
+        }, LinearLayout.LayoutParams(-1, -2))
+        host.addView(content, LinearLayout.LayoutParams(-1, -2).apply {
+            marginStart = dp(4)
+            marginEnd = dp(4)
+            bottomMargin = dp(16)
         })
     }
 
