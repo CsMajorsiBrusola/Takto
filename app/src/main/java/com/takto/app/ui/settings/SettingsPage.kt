@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.net.Uri
@@ -26,6 +27,7 @@ import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
 import android.view.inputmethod.EditorInfo
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.EditText
@@ -142,6 +144,7 @@ internal class SettingsPage(
     private var rootPosition = saved?.getInt("settings.rootPosition") ?: 0
     private var equalizerScrollPosition = saved?.getInt("settings.equalizerPosition") ?: 0
     private var editingPresetId = saved?.getString("settings.equalizerEditingPreset")
+    private var equalizerFooter: View? = null
     private var clearance = 0
     private var keyboardOverlap = 0
     private var topInset = 0
@@ -298,6 +301,7 @@ internal class SettingsPage(
         headerCollapse?.reset()
         (appearance.parent as? ViewGroup)?.removeView(appearance)
         removeAllViews()
+        equalizerFooter = null
         permissionStatus = null
         shuffleStatus = null
         repeatStatus = null
@@ -390,6 +394,9 @@ internal class SettingsPage(
             }
         } else {
             appearance.isVisible = true
+        }
+        equalizerFooter?.let { footer ->
+            frame.addView(footer, FrameLayout.LayoutParams(-1, dp(57), Gravity.BOTTOM))
         }
         frame.addView(heading, LayoutParams(-1, -2, Gravity.TOP))
         applyContentWidth()
@@ -834,45 +841,58 @@ internal class SettingsPage(
             bottomMargin = dp(6)
         })
 
-        val equalizerFaders = card().apply {
-            setPadding(dp(6), dp(8), dp(6), dp(8))
-            addView(LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                addView(LinearLayout(context).apply {
-                    gravity = Gravity.CENTER_VERTICAL
-                    val labels = listOf(
-                        "31\nHz", "62\nHz", "125\nHz", "250\nHz", "500\nHz",
-                        "1\nkHz", "2\nkHz", "4\nkHz", "8\nkHz", "16\nkHz",
-                    )
-                    labels.forEachIndexed { index, text ->
-                        addView(gainFader(
-                            text,
-                            settings.equalizerGainsDb.getOrElse(index) { 0f },
-                        ) { gain ->
-                            updateEqualizerPreferences { preferences ->
-                                val gains = preferences.equalizerGainsDb.toMutableList()
-                                while (gains.size < 10) gains.add(0f)
-                                gains[index] = gain
-                                preferences.copy(equalizerGainsDb = gains)
-                            }
-                        }, LinearLayout.LayoutParams(0, -2, 1f))
-                    }
-                }, LinearLayout.LayoutParams(0, -2, 1f))
-                addView(View(context).apply {
-                    setBackgroundColor(0x33B5A484)
-                }, LinearLayout.LayoutParams(dp(1), dp(144)).apply {
-                    marginStart = dp(4)
-                    marginEnd = dp(4)
-                })
-                addView(gainFader(
-                    context.getString(R.string.equalizer_preamp),
-                    settings.equalizerPreampDb,
-                    faderHeight = dp(104),
-                ) { gain ->
-                    updateEqualizerPreferences { it.copy(equalizerPreampDb = gain) }
-                }, LinearLayout.LayoutParams(0, -2, .22f))
+        val equalizerFaders = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(gainFader(
+                context.getString(R.string.equalizer_preamp),
+                settings.equalizerPreampDb,
+                accessibilityLabel = context.getString(R.string.equalizer_preamp),
+            ) { gain ->
+                updateEqualizerPreferences { it.copy(equalizerPreampDb = gain) }
+            }, LinearLayout.LayoutParams(dp(56), -2))
+            addView(View(context).apply {
+                setBackgroundColor(ColorUtils.setAlphaComponent(
+                    context.getColor(R.color.player_graphite), 128,
+                ))
+            }, LinearLayout.LayoutParams(dp(1), dp(174)).apply {
+                marginStart = dp(8)
+                marginEnd = dp(8)
             })
+            val labels = listOf(
+                "31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k",
+            )
+            val accessibilityLabels = listOf(
+                "31 Hz", "62 Hz", "125 Hz", "250 Hz", "500 Hz",
+                "1 kHz", "2 kHz", "4 kHz", "8 kHz", "16 kHz",
+            )
+            val bandColumns = LinearLayout(context).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                labels.forEachIndexed { index, text ->
+                    addView(gainFader(
+                        text,
+                        settings.equalizerGainsDb.getOrElse(index) { 0f },
+                        accessibilityLabel = accessibilityLabels[index],
+                    ) { gain ->
+                        updateEqualizerPreferences { preferences ->
+                            val gains = preferences.equalizerGainsDb.toMutableList()
+                            while (gains.size < 10) gains.add(0f)
+                            gains[index] = gain
+                            preferences.copy(equalizerGainsDb = gains)
+                        }
+                    }, LinearLayout.LayoutParams(dp(56), -2).apply {
+                        marginEnd = dp(4)
+                    })
+                }
+            }
+            val bandScroll = HorizontalScrollView(context).apply {
+                isHorizontalScrollBarEnabled = false
+                isSmoothScrollingEnabled = true
+                clipToPadding = false
+                overScrollMode = View.OVER_SCROLL_NEVER
+                addView(bandColumns, FrameLayout.LayoutParams(-2, -2))
+            }
+            addView(bandScroll, LinearLayout.LayoutParams(0, -2, 1f))
         }
         addEqualizerSection(host, R.string.equalizer_bands, equalizerFaders)
 
@@ -886,43 +906,88 @@ internal class SettingsPage(
                     saveEditedPreset()
                 }, LinearLayout.LayoutParams(0, dp(48), 1f).apply {
                     marginStart = dp(4)
-                    marginEnd = dp(4)
                 })
             }
-            addView(actionButton(R.string.equalizer_save_as_preset, primary = true) {
-                saveCurrentAsPreset()
-            }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(4) })
         }
         host.addView(actions, LinearLayout.LayoutParams(-1, -2).apply {
-            topMargin = dp(2)
-            bottomMargin = dp(12)
+            topMargin = dp(8)
+            bottomMargin = dp(8)
         })
+        equalizerFooter = equalizerSaveFooter()
     }
 
     private fun gainFader(
         labelText: String,
         initialGain: Float,
         faderHeight: Int = dp(124),
+        accessibilityLabel: String = labelText,
         onChange: (Float) -> Unit,
     ): View = column().apply {
         gravity = Gravity.CENTER_HORIZONTAL
-        val value = label(0, 9f, champagne).apply {
-            text = context.getString(R.string.equalizer_gain_value, initialGain)
+        val value = label(0, 10f, ivory).apply {
+            text = gainReadout(initialGain)
             gravity = Gravity.CENTER
             maxLines = 1
+            includeFontPadding = false
+            typeface = Typeface.MONOSPACE
         }
         addView(value, LinearLayout.LayoutParams(-1, dp(20)))
-        addView(EqualizerGainSlider(context, labelText.replace('\n', ' '), initialGain) { gain ->
-            value.text = context.getString(R.string.equalizer_gain_value, gain)
+        addView(EqualizerGainSlider(context, accessibilityLabel, initialGain) { gain ->
+            value.text = gainReadout(gain)
             onChange(gain)
         }, LinearLayout.LayoutParams(-1, faderHeight))
-        addView(label(0, 8f, secondary).apply {
+        addView(label(0, 8f, ivory).apply {
             text = labelText
             gravity = Gravity.CENTER
             maxLines = 2
             setLineSpacing(0f, .9f)
-            contentDescription = labelText.replace('\n', ' ')
+            includeFontPadding = false
+            contentDescription = accessibilityLabel
         }, LinearLayout.LayoutParams(-1, dp(30)))
+    }
+
+    private fun gainReadout(value: Float): String {
+        val magnitude = kotlin.math.abs(value)
+        val tenths = (magnitude * 10f).roundToInt()
+        val number = if (tenths % 10 == 0) {
+            (tenths / 10).toString()
+        } else {
+            "${tenths / 10}.${tenths % 10}"
+        }
+        return when {
+            value > 0f -> "+$number"
+            value < 0f -> "-$number"
+            else -> "0"
+        }
+    }
+
+    private fun equalizerSaveFooter(): View = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        addView(View(context).apply {
+            setBackgroundColor(ColorUtils.setAlphaComponent(
+                context.getColor(R.color.player_graphite), 128,
+            ))
+        }, LinearLayout.LayoutParams(-1, dp(1)))
+        addView(LinearLayout(context).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(56)
+            setPadding(dp(16), 0, dp(16), 0)
+            background = ripple()
+            isFocusable = true
+            isClickable = true
+            contentDescription = context.getString(R.string.equalizer_save_as_preset)
+            addView(icon(R.drawable.ic_equalizer_bookmark_plus).apply {
+                imageTintList = ColorStateList.valueOf(ivory)
+            }, LinearLayout.LayoutParams(dp(24), dp(24)))
+            addView(label(R.string.equalizer_save_as_preset, 14f, ivory),
+                LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(12) })
+            addView(icon(R.drawable.ic_player_chevron).apply {
+                rotation = -90f
+                imageTintList = ColorStateList.valueOf(ivory)
+            },
+                LinearLayout.LayoutParams(dp(16), dp(16)))
+            setOnClickListener { saveCurrentAsPreset() }
+        }, LinearLayout.LayoutParams(-1, dp(56)))
     }
 
     private fun presetsPage(host: LinearLayout) {
@@ -1638,8 +1703,18 @@ internal class SettingsPage(
     }
 
     private fun applyBottomPadding() {
-        val bottom = dp(16) + maxOf(clearance, if (page == null) keyboardOverlap else 0)
+        val hasEqualizerFooter = equalizerFooter != null && page == Page.EQUALIZER
+        val bottom = dp(16) + if (hasEqualizerFooter) 0 else {
+            maxOf(clearance, if (page == null) keyboardOverlap else 0)
+        }
         scroll?.let { scroller ->
+            (scroller.layoutParams as? FrameLayout.LayoutParams)?.let { params ->
+                val footerSpace = if (hasEqualizerFooter) dp(57) + clearance else 0
+                if (params.bottomMargin != footerSpace) {
+                    params.bottomMargin = footerSpace
+                    scroller.layoutParams = params
+                }
+            }
             // ScrollView's interception checks canScrollVertically(), whose range excludes
             // its bottom padding. Keep footer clearance inside the content so drags that
             // start on clickable rows can intercept even when only that clearance overflows.
@@ -1647,6 +1722,14 @@ internal class SettingsPage(
             scroller.getChildAt(0)?.let { content ->
                 val original = if (page == Page.APPEARANCE) appearanceContentBottomPadding else 0
                 content.setPadding(content.paddingLeft, content.paddingTop, content.paddingRight, original + bottom)
+            }
+        }
+        equalizerFooter?.let { footer ->
+            (footer.layoutParams as? FrameLayout.LayoutParams)?.let { params ->
+                if (params.bottomMargin != clearance) {
+                    params.bottomMargin = clearance
+                    footer.layoutParams = params
+                }
             }
         }
     }

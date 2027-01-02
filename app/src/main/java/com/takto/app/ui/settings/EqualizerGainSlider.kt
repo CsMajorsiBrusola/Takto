@@ -1,19 +1,27 @@
 package com.takto.app.ui.settings
 
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.drawable.RippleDrawable
 import android.os.Build
 import android.os.Bundle
 import android.util.TypedValue
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
+import android.view.VelocityTracker
 import android.view.accessibility.AccessibilityNodeInfo
+import android.widget.HorizontalScrollView
+import androidx.core.graphics.ColorUtils
 import com.takto.app.R
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
-/** A vertical, half-decibel fader with touch, keyboard, and range-based accessibility controls. */
+/** A bipolar vertical fader with touch, keyboard, and range-based accessibility controls. */
 internal class EqualizerGainSlider(
     context: Context,
     private val label: String,
@@ -21,11 +29,18 @@ internal class EqualizerGainSlider(
     private val onGainChanged: (Float) -> Unit,
 ) : View(context) {
     private val champagne = context.getColor(R.color.player_champagne)
-    private val ivory = context.getColor(R.color.takto_portrait_primary)
     private val rail = context.getColor(R.color.player_graphite)
-    private val trackWidth = dp(12f)
-    private val knobRadius = trackWidth / 2f
+    private val trackWidth = dp(4f)
+    private val centerGap = dp(2f)
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val trackRect = RectF()
+    private var downX = 0f
+    private var downY = 0f
+    private var lastX = 0f
+    private var verticalDrag = false
+    private var horizontalGesture = false
+    private var velocityTracker: VelocityTracker? = null
     var gainDb: Float = quantize(initialGainDb)
         private set
 
@@ -34,42 +49,89 @@ internal class EqualizerGainSlider(
         isClickable = true
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
         contentDescription = accessibilityLabel()
+        background = RippleDrawable(
+            ColorStateList.valueOf(ColorUtils.setAlphaComponent(champagne, 0x33)),
+            null,
+            null,
+        )
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val centerX = width / 2f
-        val top = paddingTop + knobRadius
-        val bottom = height - paddingBottom - knobRadius
+        val top = paddingTop + dp(2f)
+        val bottom = height - paddingBottom - dp(2f)
         if (bottom <= top) return
         val zeroY = yForGain(0f, top, bottom)
-        val knobY = yForGain(gainDb, top, bottom)
-        paint.color = rail
-        paint.strokeWidth = trackWidth
-        paint.strokeCap = Paint.Cap.ROUND
-        canvas.drawLine(centerX, top, centerX, bottom, paint)
-        paint.color = ivory
-        paint.strokeWidth = dp(2f)
-        canvas.drawLine(centerX - dp(8f), zeroY, centerX + dp(8f), zeroY, paint)
-        paint.color = champagne
-        paint.strokeWidth = trackWidth
-        canvas.drawLine(centerX, zeroY, centerX, knobY, paint)
-        canvas.drawCircle(centerX, knobY, knobRadius, paint)
+        val topOfGap = zeroY - centerGap / 2f
+        val bottomOfGap = zeroY + centerGap / 2f
+        drawBar(canvas, centerX, top, topOfGap, rail)
+        drawBar(canvas, centerX, bottomOfGap, bottom, rail)
+        val valueY = yForGain(gainDb, top, bottom)
+        when {
+            gainDb > 0f -> drawBar(canvas, centerX, valueY, topOfGap, champagne)
+            gainDb < 0f -> drawBar(canvas, centerX, bottomOfGap, valueY, champagne)
+        }
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+            MotionEvent.ACTION_DOWN -> {
+                velocityTracker?.recycle()
+                velocityTracker = VelocityTracker.obtain().also { it.addMovement(event) }
+                downX = event.x
+                downY = event.y
+                lastX = event.x
+                verticalDrag = false
+                horizontalGesture = false
+                isPressed = true
                 parent?.requestDisallowInterceptTouchEvent(true)
-                updateFromY(event.y)
+                background?.setHotspot(event.x, event.y)
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                velocityTracker?.addMovement(event)
+                if (!verticalDrag && !horizontalGesture) {
+                    val dx = abs(event.x - downX)
+                    val dy = abs(event.y - downY)
+                    if (dx > touchSlop && dx > dy) {
+                        horizontalGesture = true
+                        isPressed = false
+                    }
+                    if (!horizontalGesture && dy > touchSlop && dy >= dx) {
+                        verticalDrag = true
+                    }
+                }
+                if (horizontalGesture) {
+                    horizontalScrollView()?.scrollBy((lastX - event.x).toInt(), 0)
+                } else if (verticalDrag) {
+                    updateFromY(event.y)
+                }
+                lastX = event.x
                 return true
             }
             MotionEvent.ACTION_UP -> {
-                updateFromY(event.y)
-                performClick()
+                velocityTracker?.addMovement(event)
+                if (!horizontalGesture) {
+                    updateFromY(event.y)
+                    performClick()
+                } else {
+                    velocityTracker?.computeCurrentVelocity(1000)
+                    horizontalScrollView()?.fling(-(velocityTracker?.xVelocity?.toInt() ?: 0))
+                }
+                velocityTracker?.recycle()
+                velocityTracker = null
+                isPressed = false
+                parent?.requestDisallowInterceptTouchEvent(false)
                 return true
             }
-            MotionEvent.ACTION_CANCEL -> return true
+            MotionEvent.ACTION_CANCEL -> {
+                velocityTracker?.recycle()
+                velocityTracker = null
+                isPressed = false
+                parent?.requestDisallowInterceptTouchEvent(false)
+                return true
+            }
         }
         return super.onTouchEvent(event)
     }
@@ -117,8 +179,8 @@ internal class EqualizerGainSlider(
     }
 
     private fun updateFromY(y: Float) {
-        val top = paddingTop + knobRadius
-        val bottom = height - paddingBottom - knobRadius
+        val top = paddingTop + dp(2f)
+        val bottom = height - paddingBottom - dp(2f)
         if (bottom <= top) return
         val fraction = (1f - ((y - top) / (bottom - top))).coerceIn(0f, 1f)
         setGain(-MAX_GAIN_DB + fraction * MAX_GAIN_DB * 2f, notify = true)
@@ -135,6 +197,30 @@ internal class EqualizerGainSlider(
 
     private fun yForGain(value: Float, top: Float, bottom: Float): Float =
         bottom - ((value + MAX_GAIN_DB) / (MAX_GAIN_DB * 2f)) * (bottom - top)
+
+    private fun drawBar(canvas: Canvas, centerX: Float, startY: Float, endY: Float, color: Int) {
+        val top = minOf(startY, endY)
+        val bottom = maxOf(startY, endY)
+        if (bottom <= top) return
+        trackRect.set(
+            centerX - trackWidth / 2f,
+            top,
+            centerX + trackWidth / 2f,
+            bottom,
+        )
+        paint.color = color
+        val radius = minOf(trackWidth / 2f, (bottom - top) / 2f)
+        canvas.drawRoundRect(trackRect, radius, radius, paint)
+    }
+
+    private fun horizontalScrollView(): HorizontalScrollView? {
+        var current = parent
+        while (current is View) {
+            if (current is HorizontalScrollView) return current
+            current = current.parent
+        }
+        return null
+    }
 
     private fun accessibilityLabel() = "$label, ${valueDescription()}"
 

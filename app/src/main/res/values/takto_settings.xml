@@ -65,7 +65,7 @@
     <string name="equalizer_enable">Enable equalizer</string>
     <string name="equalizer_enable_summary">Apply Takto audio processing to playback</string>
     <string name="equalizer_presets">Presets</string>
-    <string name="equalizer_bands">Bands</string>
+    <string name="equalizer_bands">BANDS</string>
     <string name="equalizer_preamp">Preamp</string>
     <string name="equalizer_gain_value">%1$.1f dB</string>
     <string name="equalizer_selected">Selected</string>
