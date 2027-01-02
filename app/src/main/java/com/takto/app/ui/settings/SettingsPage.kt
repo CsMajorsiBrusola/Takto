@@ -834,43 +834,47 @@ internal class SettingsPage(
             bottomMargin = dp(6)
         })
 
-        val bands = card().apply {
+        val equalizerFaders = card().apply {
             setPadding(dp(6), dp(8), dp(6), dp(8))
             addView(LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                val labels = listOf(
-                    "31\nHz", "62\nHz", "125\nHz", "250\nHz", "500\nHz",
-                    "1\nkHz", "2\nkHz", "4\nkHz", "8\nkHz", "16\nkHz",
-                )
-                labels.forEachIndexed { index, text ->
-                    addView(gainFader(
-                        text,
-                        settings.equalizerGainsDb.getOrElse(index) { 0f },
-                    ) { gain ->
-                        updateEqualizerPreferences { preferences ->
-                            val gains = preferences.equalizerGainsDb.toMutableList()
-                            while (gains.size < 10) gains.add(0f)
-                            gains[index] = gain
-                            preferences.copy(equalizerGainsDb = gains)
-                        }
-                    }, LinearLayout.LayoutParams(0, -2, 1f))
-                }
+                addView(LinearLayout(context).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    val labels = listOf(
+                        "31\nHz", "62\nHz", "125\nHz", "250\nHz", "500\nHz",
+                        "1\nkHz", "2\nkHz", "4\nkHz", "8\nkHz", "16\nkHz",
+                    )
+                    labels.forEachIndexed { index, text ->
+                        addView(gainFader(
+                            text,
+                            settings.equalizerGainsDb.getOrElse(index) { 0f },
+                        ) { gain ->
+                            updateEqualizerPreferences { preferences ->
+                                val gains = preferences.equalizerGainsDb.toMutableList()
+                                while (gains.size < 10) gains.add(0f)
+                                gains[index] = gain
+                                preferences.copy(equalizerGainsDb = gains)
+                            }
+                        }, LinearLayout.LayoutParams(0, -2, 1f))
+                    }
+                }, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(View(context).apply {
+                    setBackgroundColor(0x33B5A484)
+                }, LinearLayout.LayoutParams(dp(1), dp(144)).apply {
+                    marginStart = dp(4)
+                    marginEnd = dp(4)
+                })
+                addView(gainFader(
+                    context.getString(R.string.equalizer_preamp),
+                    settings.equalizerPreampDb,
+                    faderHeight = dp(104),
+                ) { gain ->
+                    updateEqualizerPreferences { it.copy(equalizerPreampDb = gain) }
+                }, LinearLayout.LayoutParams(0, -2, .22f))
             })
         }
-        addEqualizerSection(host, R.string.equalizer_bands, bands)
-
-        val preamp = card().apply {
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(8), dp(6), dp(8), dp(6))
-            addView(gainFader(
-                context.getString(R.string.equalizer_preamp),
-                settings.equalizerPreampDb,
-                faderHeight = dp(104),
-            ) { gain ->
-                updateEqualizerPreferences { it.copy(equalizerPreampDb = gain) }
-            }, LinearLayout.LayoutParams(dp(96), -2))
-        }
-        addEqualizerSection(host, R.string.equalizer_preamp, preamp)
+        addEqualizerSection(host, R.string.equalizer_bands, equalizerFaders)
 
         val actions = LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
